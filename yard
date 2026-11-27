@@ -15,12 +15,9 @@ def --wrapped "main entrypoint" [...command: string] {
 # Configure home: tools, Nu autoload, SSH keys.
 def "main init" [] {
 
-  # A failed install (no network, tool missing from mise.lock) must not keep the container down.
-  try {
-    main install-tools
-  } catch {|err|
-    print --stderr $"yard: tool install failed, continuing with the installed tools: ($err.msg)"
-  }
+  # A failed install (no network, tool missing from mise.lock) must not keep
+  # the container down.
+  try { main install-tools }
 
   let autoload_dir = $nu.data-dir | path join 'vendor/autoload'
 
@@ -28,10 +25,16 @@ def "main init" [] {
   mise activate nu | save --force ($autoload_dir | path join '01-mise.nu')
 
   # Allow SSH logging into container.
-  ln -sf ($share_dir | path join 'ssh/id_ed25519.pub') ($ssh_config_dir | path join 'authorized_keys')
+  ln -sf ...[
+    ($share_dir | path join 'ssh/id_ed25519.pub')
+    ($ssh_config_dir | path join 'authorized_keys')
+  ]
 
   # Allow SSH logging out of container.
-  ln -sf ($share_dir | path join 'ssh/id_ed25519_yard') ($ssh_config_dir | path join 'id_ed25519')
+  ln -sf ...[
+    ($share_dir | path join 'ssh/id_ed25519_yard')
+    ($ssh_config_dir | path join 'id_ed25519')
+  ]
 
   # Keep the SSH server identity in the home volume.
   if not ($host_key | path exists) {
