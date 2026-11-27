@@ -1,6 +1,5 @@
 #!/usr/bin/env -S nu -n
 
-use std-rfc/str
 use ./yard-image *
 
 def main [] {
@@ -16,18 +15,17 @@ def --wrapped "main entrypoint" [...command: string] {
 # Configure home: tools, Nu autoload, SSH keys.
 def "main init" [] {
 
-  main install-tools
+  # A failed install (no network, tool missing from mise.lock) must not keep the container down.
+  try {
+    main install-tools
+  } catch {|err|
+    print --stderr $"yard: tool install failed, continuing with the installed tools: ($err.msg)"
+  }
 
-  let autolaod_dir = $nu.data-dir | path join 'vendor/autoload'
-
-  # Add Nu session config.
-  '
-  use /usr/local/bin/yard
-  yard main setup-nu
-  ' | str dedent | save --force ($autolaod_dir | path join '01-yard.nu')
+  let autoload_dir = $nu.data-dir | path join 'vendor/autoload'
 
   # Mise activation in Nu
-  mise activate nu | save --force ($autolaod_dir | path join '02-mise.nu')
+  mise activate nu | save --force ($autoload_dir | path join '01-mise.nu')
 
   # Allow SSH logging into container.
   ln -sf ($share_dir | path join 'ssh/id_ed25519.pub') ($ssh_config_dir | path join 'authorized_keys')
@@ -40,10 +38,6 @@ def "main init" [] {
     install -d -m 700 ($host_key | path dirname)
     ssh-keygen -q -t ed25519 -N '' -f $host_key
   }
-}
-
-# Setup new Nu session
-export def --env "main setup-nu" [] {
 }
 
 # Run the SSH server in the foreground.

@@ -15,11 +15,21 @@ ENV MISE_IGNORED_CONFIG_PATHS=/home/dev/.config/mise
 ENV CONTAINER_HOST=unix:///run/podman/podman.sock
 ENV PATH="/home/dev/.local/bin:/home/dev/.local/share/mise/shims:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
-COPY --chmod=755 .yard/yard-image /usr/local/bin/
+# Nushell first, to read packages.nuon; then yard's own packages and the project's
+# in one zypper run, so zypper resolves them together (separate runs can conflict).
+COPY packages.nuon /tmp/
 RUN zypper --non-interactive install --no-recommends nushell \
-    && yard-image install-packages
+    && nu -n -c 'zypper --non-interactive install --no-recommends \
+        sudo \
+        git \
+        openssh-clients \
+        openssh-server \
+        ...(open /tmp/packages.nuon)' \
+    && zypper clean --all \
+    && rm /tmp/packages.nuon
 
 COPY --from=docker.io/jdxcode/mise:latest /usr/local/bin/mise /usr/local/bin/
+COPY --chmod=755 .yard/yard-image /usr/local/bin/
 RUN yard-image setup
 COPY --chown=dev:dev mise.toml mise.lock /home/dev/work/${YARD_PROJECT_NAME}/
 

@@ -13,23 +13,6 @@ export const ssh_config_dir = $home_dir | path join '.ssh'
 export const host_key = $ssh_config_dir | path join 'host_keys/id_ed25519'
 export const sshd_command = [/usr/sbin/sshd -D -e -h $host_key]
 
-# Install distro packages and clean the package cache.
-def "main install-packages" [] {
-  zypper --non-interactive install --no-recommends ...[
-    sudo
-    git
-    openssh-clients
-    openssh-server
-    podman
-    docker-compose
-    man
-    file        # Needed by Yazi
-    gcc         # Needed by Rust
-    bubblewrap  # Needed by Codex
-  ]
-  zypper clean --all
-}
-
 # Configure container image.
 def "main setup" [] {
   {
@@ -65,5 +48,4 @@ def "main setup" [] {
 export def "main install-tools" [] {
   cd ($work_dir | path join $env.YARD_PROJECT_NAME)
   mise install --yes --locked
-  mise trust mise.toml
 }
