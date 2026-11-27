@@ -1,0 +1,74 @@
+#!/usr/bin/env -S nu -n
+
+use std-rfc/str
+use ./yard-image *
+
+def main [] {
+  help main
+}
+
+# Container entrypoint: configure home, then run the container command.
+def --wrapped "main entrypoint" [...command: string] {
+  main init
+  exec ...$command
+}
+
+# Configure home: tools, Nu autoload, SSH keys.
+def "main init" [] {
+
+  main install-tools
+
+  let autolaod_dir = $nu.data-dir | path join 'vendor/autoload'
+
+  # Add Nu session config.
+  '
+  use /usr/local/bin/yard
+  yard main setup-nu
+  ' | str dedent | save --force ($autolaod_dir | path join '01-yard.nu')
+
+  # Mise activation in Nu
+  mise activate nu | save --force ($autolaod_dir | path join '02-mise.nu')
+
+  # Allow SSH logging into container.
+  ln -sf ($share_dir | path join 'ssh/id_ed25519.pub') ($ssh_config_dir | path join 'authorized_keys')
+
+  # Allow SSH logging out of container.
+  ln -sf ($share_dir | path join 'ssh/id_ed25519_yard') ($ssh_config_dir | path join 'id_ed25519')
+
+  # Keep the SSH server identity in the home volume.
+  if not ($host_key | path exists) {
+    install -d -m 700 ($host_key | path dirname)
+    ssh-keygen -q -t ed25519 -N '' -f $host_key
+  }
+}
+
+# Setup new Nu session
+export def --env "main setup-nu" [] {
+}
+
+# Run the SSH server in the foreground.
+def "main sshd" [] {
+  exec sudo -n ...$sshd_command
+}
+
+# Clone project repo in work dir and dotfiles repo in home dir.
+def "main clone" [] {
+  if (
+    ($env.YARD_DOTFILES_REPO? | is-not-empty)
+    and not ($home_dir | path join '.git' | path exists)
+  ) {
+    cd $home_dir
+    git init --initial-branch main
+    git remote add origin $env.YARD_DOTFILES_REPO
+    git fetch
+    git checkout --track --force origin/main
+    git config status.showUntrackedFiles no
+  }
+
+  let project_dir = $work_dir | path join $env.YARD_PROJECT_NAME
+  if not ($project_dir | path join '.git' | path exists) {
+    cd $project_dir
+    rm --force mise.toml mise.lock
+    git clone $env.YARD_PROJECT_REPO .
+  }
+}
