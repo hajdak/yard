@@ -15,9 +15,12 @@ def --wrapped "main entrypoint" [...command: string] {
 # Configure home: tools, Nu autoload, SSH keys.
 def "main init" [] {
 
+  # Install tools on first start only; an immutable image has them already.
   # A failed install (no network, tool missing from mise.lock) must not keep
   # the container down.
-  try { main install-tools }
+  if $env.YARD_IMMUTABLE? != 'true' and not ($mise_installs_dir | path exists) {
+    try { main install-tools }
+  }
 
   let autoload_dir = $nu.data-dir | path join 'vendor/autoload'
 

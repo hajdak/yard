@@ -12,6 +12,7 @@ export const share_dir = $home_dir | path join 'share'
 export const ssh_config_dir = $home_dir | path join '.ssh'
 export const host_key = $ssh_config_dir | path join 'host_keys/id_ed25519'
 export const sshd_command = [/usr/sbin/sshd -D -e -h $host_key]
+export const mise_installs_dir = $home_dir | path join '.local/share/mise/installs'
 
 # Configure container image.
 def "main setup" [] {
@@ -25,6 +26,7 @@ def "main setup" [] {
     YARD_PROJECT_NAME: $env.YARD_PROJECT_NAME
     YARD_PROJECT_REPO: $env.YARD_PROJECT_REPO
     YARD_DOTFILES_REPO: $env.YARD_DOTFILES_REPO
+    YARD_IMMUTABLE: $env.YARD_IMMUTABLE
     MISE_GLOBAL_CONFIG_FILE: $env.MISE_GLOBAL_CONFIG_FILE
     MISE_GLOBAL_CONFIG_ROOT: $env.MISE_GLOBAL_CONFIG_ROOT
     MISE_IGNORED_CONFIG_PATHS: $env.MISE_IGNORED_CONFIG_PATHS
