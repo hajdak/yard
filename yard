@@ -15,10 +15,10 @@ def --wrapped "main entrypoint" [...command: string] {
 # Configure home: tools, Nu autoload, SSH keys.
 def "main init" [] {
 
-  # Install tools on first start only; an immutable image has them already.
-  # A failed install (no network, tool missing from mise.lock) must not keep
+  # Install tools on first start only; a CI image has them already.
+  # A failed install (no network, tool missing from a lockfile) must not keep
   # the container down.
-  if $env.YARD_IMMUTABLE? != 'true' and not ($mise_installs_dir | path exists) {
+  if $env.YARD_ENV? != 'ci' and not ($mise_installs_dir | path exists) {
     try { main install-tools }
   }
 
@@ -68,7 +68,7 @@ def "main clone" [] {
   let project_dir = $work_dir | path join $env.YARD_PROJECT_NAME
   if not ($project_dir | path join '.git' | path exists) {
     cd $project_dir
-    rm --force mise.toml mise.lock
+    rm --force mise.toml mise.lock ...(glob mise.*.{toml,lock})
     git clone $env.YARD_PROJECT_REPO .
   }
 }

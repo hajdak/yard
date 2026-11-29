@@ -29,18 +29,41 @@ There are two ways to work in the same container:
 ### Quick tool updates
 
 Tools such as coding agents release new versions often. They are installed with
-[mise](https://mise.jdx.dev) from the project's `mise.toml` into the home
-volume, not into the image. Updating them doesn't need an image rebuild, and
-only tools whose version changed are downloaded:
+[mise](https://mise.jdx.dev) into the home volume, not into the image. Updating
+them doesn't need an image rebuild, and only tools whose version changed are
+downloaded:
 
 ```nu
-mise upgrade  # install the latest versions and update mise.lock
+mise upgrade  # install the latest versions and update both lockfiles
 ```
 
 Replaced versions are removed after a grace period, so old versions don't pile
-up in the volume. The container also runs `yard install-tools` on every start,
-which installs exactly what `mise.lock` says, for example after pulling a
-lockfile someone else updated.
+up in the volume. On its first start with an empty volume, the container runs
+`yard install-tools`, which installs exactly what the lockfiles say. Run it
+yourself after pulling a lockfile someone else updated.
+
+### Build tools and dev tools
+
+The project keeps its tools in two lists, and both apply in every directory:
+
+- `mise.toml` and `mise.lock`: what the build needs, such as compilers. CI and
+  development both install these.
+- `mise.dev.toml` and `mise.dev.lock`: what only development needs, such as the
+  shell prompt, editor and coding agents. CI doesn't install these.
+
+Agent updates only touch `mise.dev.lock`, so they don't invalidate CI's cached
+tools. A build that needs a tool from the dev list fails on CI, which keeps
+`mise.toml` complete.
+
+```nu
+mise use <tool>     # add a build tool to mise.toml
+mise use -g <tool>  # add a dev tool to mise.dev.toml
+mise lock --global  # lock both lists, after editing a file by hand
+```
+
+`--global` is needed because yard loads the lists as mise's system and global
+config, which is what makes them work outside the project directory. A plain
+`mise lock` finds no project config and locks nothing.
 
 ### One command to start everything
 
@@ -53,18 +76,18 @@ podman compose up -d --build
 
 ### Latest tool versions, pinned
 
-`mise.toml` asks for the `latest` version of each tool, and `mise.lock` records
-the exact versions and download URLs. Installs are locked, so every machine and
+The tool lists ask for the `latest` version of each tool, and the lockfiles
+record the exact versions and download URLs. Installs are locked, so every machine and
 CI run gets the same versions. New versions arrive when you run `mise upgrade`
-and commit the updated lockfile. It refreshes the entries for every platform in
+and commit the updated lockfiles. It refreshes the entries for every platform in
 the lockfile, not just the container's, so CI and other machines stay pinned
 too.
 
-### Immutable image for CI
+### Image for CI
 
-With `YARD_IMMUTABLE=true`, the tools are installed during the image build
-instead of at container start, so a CI job doesn't have to download them on
-every run. `compose.ci.yaml` removes the host mounts and the home volume, and
+With `YARD_ENV=ci`, the build tools from `mise.toml` are installed during the
+image build instead of at container start, so a CI job doesn't have to download
+them on every run. The dev list isn't installed at all. `compose.ci.yaml` removes the host mounts and the home volume, and
 mounts only the checked-out sources:
 
 ```nu
@@ -74,8 +97,9 @@ docker compose -f compose.yaml -f compose.ci.yaml up --build
 ### Same setup locally and on CI
 
 Local development and CI use the same Containerfile, the same `yard` scripts and
-the same `mise.toml`, `mise.lock` and `packages.nuon`. A tool version or package
-that works locally is exactly what CI gets.
+the same `mise.toml`, `mise.lock` and `packages.nuon`. A build tool version or
+package that works locally is exactly what CI gets; only the dev tools are
+missing on CI.
 
 ### Reusable in other projects
 
@@ -85,7 +109,9 @@ files at its root:
 
 - `packages.nuon`: extra distro packages, such as build dependencies of its
   tools (`[]` for none)
-- `mise.toml` and `mise.lock`: the tools
+- `mise.toml` and `mise.lock`: the build tools
+- `mise.<env>.toml` and `mise.<env>.lock`: the tools for one `YARD_ENV` only,
+  such as `mise.dev.toml` (optional)
 - `compose.yaml`, `compose.ci.yaml` and `.devcontainer.json`: the project name,
   repository URL and SSH port (each project needs its own port to run alongside
   others)
@@ -151,11 +177,11 @@ podman compose up -d --build
 ```
 
 On the first start with a new `<project>-yard` volume, the container installs
-all tools from `mise.toml` before it starts the SSH server. That takes a few
-minutes, and SSH and Dev Container connections aren't possible until it's done.
-Check progress with `podman compose logs -f yard`. If the install fails, for
-example without network, the container starts anyway, and the log shows mise's
-errors; the next start or `yard install-tools` tries again.
+all tools from `mise.toml` and `mise.dev.toml` before it starts the SSH server.
+That takes a few minutes, and SSH and Dev Container connections aren't possible
+until it's done. Check progress with `podman compose logs -f yard`. If the
+install fails, for example without network, the container starts anyway, and
+the log shows mise's errors; the next start or `yard install-tools` tries again.
 
 Then connect with `ssh <project>-yard` or as a Dev Container, and clone the
 dotfiles into `~` and the project into `~/work/<project>`:
@@ -166,4 +192,4 @@ yard clone
 
 This is needed once per volume. Both repositories use SSH URLs, so it needs a
 forwarded agent or the optional key above. Until then, `~/work/<project>` only
-contains `mise.toml` and `mise.lock` from the image.
+contains the tool lists and lockfiles from the image.

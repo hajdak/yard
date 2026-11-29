@@ -1,6 +1,4 @@
-ARG YARD_IMMUTABLE=false
-
-FROM docker.io/opensuse/tumbleweed:latest AS base
+FROM docker.io/opensuse/tumbleweed:latest
 
 COPY packages.nuon /tmp/
 RUN zypper --non-interactive install --no-recommends nushell \
@@ -9,17 +7,23 @@ RUN zypper --non-interactive install --no-recommends nushell \
         ...(open /tmp/packages.nuon)' \
     && zypper clean --all \
     && rm /tmp/packages.nuon
+SHELL ["nu", "-n", "-c"]
 
 ARG YARD_PROJECT_NAME
 ARG YARD_PROJECT_REPO
 ARG YARD_DOTFILES_REPO
-ARG YARD_IMMUTABLE
+ARG YARD_ENV=dev
 
 ENV YARD_PROJECT_NAME=${YARD_PROJECT_NAME}
 ENV YARD_PROJECT_REPO=${YARD_PROJECT_REPO}
 ENV YARD_DOTFILES_REPO=${YARD_DOTFILES_REPO}
-ENV YARD_IMMUTABLE=${YARD_IMMUTABLE}
-ENV MISE_GLOBAL_CONFIG_FILE=/home/dev/work/${YARD_PROJECT_NAME}/mise.toml
+ENV YARD_ENV=${YARD_ENV}
+# Two tool lists that both apply in every directory: mise.toml (system config)
+# for the build, used by every environment, and mise.<env>.toml (global
+# config) for one environment only, such as mise.dev.toml. A missing file adds
+# no tools.
+ENV MISE_SYSTEM_CONFIG_FILE=/home/dev/work/${YARD_PROJECT_NAME}/mise.toml
+ENV MISE_GLOBAL_CONFIG_FILE=/home/dev/work/${YARD_PROJECT_NAME}/mise.${YARD_ENV}.toml
 ENV MISE_GLOBAL_CONFIG_ROOT=/home/dev/work/${YARD_PROJECT_NAME}
 ENV MISE_IGNORED_CONFIG_PATHS=/home/dev/.config/mise
 ENV CONTAINER_HOST=unix:///run/podman/podman.sock
@@ -30,17 +34,17 @@ ENV PATH="/home/dev/.local/bin:${PATH}"
 COPY --from=docker.io/jdxcode/mise:latest /usr/local/bin/mise /usr/local/bin/
 COPY --chmod=755 .yard/yard-image /usr/local/bin/
 RUN yard-image setup
+
 COPY --chown=dev:dev mise.toml mise.lock /home/dev/work/${YARD_PROJECT_NAME}/
-
-FROM base AS immutable-false
-
-FROM base AS immutable-true
 USER dev
-RUN yard-image install-tools
+# A CI image has its tools installed in the image; a dev one installs them
+# into the home volume on first start (see yard init).
+RUN if $env.YARD_ENV == 'ci' { yard-image install-tools }
+# Copied after the install, so changes to the other environments' lists don't
+# invalidate the layer with the tools.
+COPY --chown=dev:dev mise*.toml mise*.lock /home/dev/work/${YARD_PROJECT_NAME}/
 
-FROM immutable-${YARD_IMMUTABLE}
 COPY --chmod=755 .yard/yard /usr/local/bin/
-USER dev
 WORKDIR /home/dev/work/${YARD_PROJECT_NAME}
 ENTRYPOINT ["yard", "entrypoint"]
 CMD ["yard", "sshd"]
