@@ -1,20 +1,86 @@
 # Yard
 
-Yard is a development container for a project. One image, built from
-`.yard/Containerfile`, serves both local development and CI.
+Yard is a development container for a project, built on
+[Nix](https://nixos.org). One image, built from `.yard/Containerfile`, serves
+both local development and CI.
+
+The image is built `FROM scratch`. `docker.io/nixos/nix` only provides a Nix
+to download with, and none of its store ends up in the image. Every package the
+container uses, including Nix, Nu, bash and sshd, comes from the project's
+flakes.
 
 Examples below use `<project>` for the project name (`name:` in the project's
 `compose.yaml`) and `<port>` for the SSH port the project's `compose.yaml`
 publishes.
+
+## Tools: three Nix profiles
+
+Each profile is a package of the same name in a flake, installed as a Nix
+profile in the standard profile location:
+
+| Profile | Flake | Content |
+|---|---|---|
+| `boot` | `flake.nix` | Nix, CA certificates, Nu and coreutils: what the image needs before anything else is installed |
+| `base` | `flake.nix` | The system: everything in `boot`, plus bash, git, OpenSSH, Podman, and SDKs such as Rust |
+| `tools` | `~/.config/yard/flake.nix`, in the dotfiles | Coding agents (from [llm-agents.nix](https://github.com/numtide/llm-agents.nix)) and tools used interactively, such as Yazi and ripgrep |
+
+The profiles are in `/nix/var/nix/profiles/<name>`. `flake.lock` pins nixpkgs,
+so every machine and CI run gets the same versions.
+
+`tools` is the same in every project, so its flake is in the dotfiles
+repository rather than in each project. The coding agents are updated there
+once for all projects, and the daily updates never touch a project's
+repository or image build. All tools
+use llm-agents.nix's nixpkgs (`nixpkgs.follows = "llm-agents/nixpkgs"`), which
+that project builds and tests the agents with, so a single update moves them
+all. The agents come from its binary cache (`cache.numtide.com`, configured in
+`/etc/nix/nix.conf`), the rest from `cache.nixos.org`. The tools don't share
+libraries with `base`, which uses the project's nixpkgs.
+
+### How the image is built
+
+1. The `bootstrap` stage, on `docker.io/nixos/nix`, copies the flake's `boot`
+   package with `nix copy --profile` into a separate store, `/out/nix`, and
+   creates the link `/usr/bin/env` into `boot`.
+2. The image starts from scratch with that store, owned by `dev`, and the
+   link, so the yard scripts run by their shebang from the start.
+3. `yard-image setup` runs as root with Nu from `boot`. It writes
+   `/etc/passwd`, `/etc/group` and `/etc/nix/nix.conf`, and creates `/tmp` and
+   the links `/bin/sh` and `/etc/ssl/certs/ca-certificates.crt`, which point
+   into `base` and resolve once it's installed.
+4. In ci mode, `yard-image install --delete-old` installs `boot` and `base` as
+   their own layer. It's the same command as `yard install`, which the
+   container runs.
+
+The entrypoint is `yard`, run by Nu from `base`, or from `boot` before `base` is
+installed. `boot`'s packages are also in `base`, so they share store paths, and
+`yard install` keeps `boot` up to date with the others.
+
+`.yard/yard-image` holds what the build runs, including `install`, and
+`.yard/yard` what only the container runs. The image copies `.yard/yard` last,
+so changing it doesn't rebuild the layer with `base`.
+
+`YARD_MODE` (build argument, also set in the container) decides when the
+profiles are installed:
+
+| `YARD_MODE` | `boot` | `base` | `tools` |
+|---|---|---|---|
+| `dev` | in the image; updated at container start | at container start, into the `/nix` volume | at container start once the dotfiles are cloned, into the `/nix` volume |
+| `ci` | in the image | in the image, as its own layer | not installed |
+
+Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
+`/nix`.
 
 ## Use cases
 
 ### Long-running development container
 
 The container is meant to stay up for days, not to be thrown away after each
-task. Everything under `/home/dev` lives in the `<project>-yard` volume: the
-project checkout, dotfiles, shell history and installed tools. Restarting or
-rebuilding the container keeps all of it.
+task. Two volumes keep everything across restarts and rebuilds:
+
+- `<project>-yard` at `/home/dev`: the project checkout, dotfiles, shell history
+- `<project>-nix` at `/nix`: the Nix store and profiles, and Nix's cache
+  (`/nix/cache`, set with `NIX_CACHE_HOME`)
 
 ### SSH and Dev Container access
 
@@ -22,48 +88,36 @@ There are two ways to work in the same container:
 
 - **SSH:** connect to `<port>` on `localhost` (see [SSH authentication to
   container](#ssh-authentication-to-container)). Agent forwarding makes your
-  host's keys available inside.
+  host's keys available inside. sshd runs as `dev` on port 2222 inside the
+  container, so no root or sudo is needed.
 - **Dev Container:** the project's `.devcontainer.json` points VS Code and other
   Dev Container clients at the `yard` service in `compose.yaml`.
 
 ### Quick tool updates
 
-Tools such as coding agents release new versions often. They are installed with
-[mise](https://mise.jdx.dev) into the home volume, not into the image. Updating
-them doesn't need an image rebuild, and only tools whose version changed are
-downloaded:
+Tools such as coding agents release new versions often. In dev mode, every
+container start sets the profiles to what `~/work/<project>/flake.lock` and
+`~/.config/yard/flake.lock` say, so updating them doesn't need an image
+rebuild:
 
 ```nu
-mise upgrade  # install the latest versions and update both lockfiles
+nix flake update --flake ~/.config/yard  # the latest coding agents, and nixpkgs for tools
+nix flake update                         # in the project: the latest nixpkgs, for boot and base
+yard install                             # set the profiles to it, without a restart
 ```
 
-Replaced versions are removed after a grace period, so old versions don't pile
-up in the volume. On its first start with an empty volume, the container runs
-`yard install-tools`, which installs exactly what the lockfiles say. Run it
-yourself after pulling a lockfile someone else updated.
+Commit and push `~/.config/yard/flake.lock` in the dotfiles, so other yards get
+the same tools on their next start (after a `git pull` in `~`).
 
-### Build tools and dev tools
+Only store paths that changed are downloaded. A profile keeps its earlier
+generations, so `nix profile rollback --profile /nix/var/nix/profiles/<name>`
+undoes an update. After setting the profiles, `yard install` removes
+generations older than 30 days and the store paths nothing uses any more.
 
-The project keeps its tools in two lists, and both apply in every directory:
-
-- `mise.toml` and `mise.lock`: what the build needs, such as compilers. CI and
-  development both install these.
-- `mise.dev.toml` and `mise.dev.lock`: what only development needs, such as the
-  shell prompt, editor and coding agents. CI doesn't install these.
-
-Agent updates only touch `mise.dev.lock`, so they don't invalidate CI's cached
-tools. A build that needs a tool from the dev list fails on CI, which keeps
-`mise.toml` complete.
-
-```nu
-mise use <tool>     # add a build tool to mise.toml
-mise use -g <tool>  # add a dev tool to mise.dev.toml
-mise lock --global  # lock both lists, after editing a file by hand
-```
-
-`--global` is needed because yard loads the lists as mise's system and global
-config, which is what makes them work outside the project directory. A plain
-`mise lock` finds no project config and locks nothing.
+To add a tool, add it to the list in `~/.config/yard/flake.nix` (or to `base`
+in the project's `flake.nix`, if the project needs it) and run `yard install`.
+In a git checkout, Nix only sees files git tracks, so `git add` new files
+first.
 
 ### One command to start everything
 
@@ -74,21 +128,14 @@ starting it is a single command:
 podman compose up -d --build
 ```
 
-### Latest tool versions, pinned
+### Immutable image for CI
 
-The tool lists ask for the `latest` version of each tool, and the lockfiles
-record the exact versions and download URLs. Installs are locked, so every machine and
-CI run gets the same versions. New versions arrive when you run `mise upgrade`
-and commit the updated lockfiles. It refreshes the entries for every platform in
-the lockfile, not just the container's, so CI and other machines stay pinned
-too.
-
-### Image for CI
-
-With `YARD_ENV=ci`, the build tools from `mise.toml` are installed during the
-image build instead of at container start, so a CI job doesn't have to download
-them on every run. The dev list isn't installed at all. `compose.ci.yaml` removes the host mounts and the home volume, and
-mounts only the checked-out sources:
+With `YARD_MODE=ci`, the `base` profile is installed during the image build, in
+its own layer, so a CI job doesn't have to download it on every run. The layer
+keeps only the current `boot` and `base`: the nixpkgs source and old
+generations are collected. The `tools` profile isn't installed at all.
+`compose.ci.yaml` removes the host
+mounts and both volumes, and mounts only the checked-out sources:
 
 ```nu
 docker compose -f compose.yaml -f compose.ci.yaml up --build
@@ -97,25 +144,25 @@ docker compose -f compose.yaml -f compose.ci.yaml up --build
 ### Same setup locally and on CI
 
 Local development and CI use the same Containerfile, the same `yard` scripts and
-the same `mise.toml`, `mise.lock` and `packages.nuon`. A build tool version or
-package that works locally is exactly what CI gets; only the dev tools are
-missing on CI.
+the same `flake.nix` and `flake.lock`. A tool version that works locally is
+exactly what CI gets.
 
 ### Reusable in other projects
 
-`.yard` holds nothing specific to a project and can be copied as-is. It installs
-only the distro packages yard itself needs. Each project describes the rest in
-files at its root:
+`.yard` holds nothing specific to a project and can be copied as-is. Each
+project describes the rest in files at its root:
 
-- `packages.nuon`: extra distro packages, such as build dependencies of its
-  tools (`[]` for none)
-- `mise.toml` and `mise.lock`: the build tools
-- `mise.<env>.toml` and `mise.<env>.lock`: the tools for one `YARD_ENV` only,
-  such as `mise.dev.toml` (optional)
+- `flake.nix` and `flake.lock`: the `boot` and `base` packages. `boot` must
+  contain `nix`, `cacert`, `nushell` and `coreutils`; `base` must
+  contain all of `boot`, plus `bashInteractive`, `gitMinimal` (or `git`) and
+  `openssh`.
 - `compose.yaml`, `compose.ci.yaml` and `.devcontainer.json`: the project name,
   repository URL and SSH port (each project needs its own port to run alongside
   others)
 - `.containerignore`: the files the build may see
+
+The `tools` profile isn't part of a project: it comes from
+`.config/yard/flake.nix` in the dotfiles repository (`YARD_DOTFILES_REPO`).
 
 # Setup
 
@@ -176,15 +223,23 @@ Build and start the container:
 podman compose up -d --build
 ```
 
-On the first start with a new `<project>-yard` volume, the container installs
-all tools from `mise.toml` and `mise.dev.toml` before it starts the SSH server.
-That takes a few minutes, and SSH and Dev Container connections aren't possible
-until it's done. Check progress with `podman compose logs -f yard`. If the
-install fails, for example without network, the container starts anyway, and
-the log shows mise's errors; the next start or `yard install-tools` tries again.
+On the first start with a new `<project>-nix` volume, the container installs
+the `base` profile before it starts the SSH server. That takes a
+few minutes (a few GB of downloads), and SSH and Dev Container connections
+aren't possible until it's done. Check progress with `podman compose logs -f
+yard`.
+
+If the install fails, for example without network, the log shows the errors.
+Without `base` there is no SSH server yet, so the container stops; fix the
+cause and start it again (`podman compose up -d`), which retries the install.
+Once `base` is installed, a later failed install only leaves the profiles as
+they were, and the container starts as usual.
 
 Then connect with `ssh <project>-yard` or as a Dev Container, and clone the
-dotfiles into `~` and the project into `~/work/<project>`:
+dotfiles into `~` and the project into `~/work/<project>`. Each clone that
+succeeds is followed by installing the profiles from its flake: `tools` from
+the dotfiles, `boot` and `base` from the project (its lock may differ from the
+image's copy). A repository that's already there is skipped.
 
 ```nu
 yard clone
@@ -192,4 +247,13 @@ yard clone
 
 This is needed once per volume. Both repositories use SSH URLs, so it needs a
 forwarded agent or the optional key above. Until then, `~/work/<project>` only
-contains the tool lists and lockfiles from the image.
+contains `flake.nix` and `flake.lock` from the image, and there are no tools.
+
+The `<project>-nix` volume is filled from the image (just `boot`) when it's
+created, and keeps its own profiles afterwards. To start over with the image's,
+remove it:
+
+```nu
+podman compose down
+podman volume rm <project>-nix
+```

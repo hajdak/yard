@@ -2,59 +2,114 @@
 
 use std-rfc/str
 
+# Build-time part of yard, and what the runtime script shares with it. Kept
+# apart from .yard/yard, so changing that doesn't invalidate the image layers
+# that run this.
+
 def main [] {
   help main
 }
 
 export const home_dir = '/home/dev'
 export const work_dir = $home_dir | path join 'work'
-export const share_dir = $home_dir | path join 'share'
-export const ssh_config_dir = $home_dir | path join '.ssh'
-export const host_key = $ssh_config_dir | path join 'host_keys/id_ed25519'
-export const sshd_command = [/usr/sbin/sshd -D -e -h $host_key]
-export const mise_installs_dir = $home_dir | path join '.local/share/mise/installs'
+export const profiles_dir = '/nix/var/nix/profiles'
+# The tools profile's flake, in the dotfiles.
+const tools_flake = $home_dir | path join '.config/yard'
 
-# Configure container image.
+export def project-dir []: nothing -> string {
+  $work_dir | path join $env.YARD_PROJECT_NAME
+}
+
+# Set up the image. Runs as root, in the image built from scratch, with only
+# the boot profile.
 def "main setup" [] {
   for name in [YARD_PROJECT_NAME YARD_PROJECT_REPO] {
     if ($env | get --optional $name | is-empty) {
       error make {msg: $"build argument ($name) is not set"}
     }
   }
+  if $env.YARD_MODE not-in [dev ci] {
+    error make {msg: $"YARD_MODE must be dev or ci, not '($env.YARD_MODE)'"}
+  }
 
-  {
-    YARD_PROJECT_NAME: $env.YARD_PROJECT_NAME
-    YARD_PROJECT_REPO: $env.YARD_PROJECT_REPO
-    YARD_DOTFILES_REPO: $env.YARD_DOTFILES_REPO
-    YARD_ENV: $env.YARD_ENV
-    MISE_SYSTEM_CONFIG_FILE: $env.MISE_SYSTEM_CONFIG_FILE
-    MISE_GLOBAL_CONFIG_FILE: $env.MISE_GLOBAL_CONFIG_FILE
-    MISE_GLOBAL_CONFIG_ROOT: $env.MISE_GLOBAL_CONFIG_ROOT
-    MISE_IGNORED_CONFIG_PATHS: $env.MISE_IGNORED_CONFIG_PATHS
-    CONTAINER_HOST: $env.CONTAINER_HOST
-    PATH: $env.PATH
-  } | to dotenv | save --append /etc/environment
+  # Users. Passwords aren't used: `*` matches none, and unlike a leading `!`
+  # sshd doesn't take it as a locked account, which would refuse key logins.
+  # Without /etc/shadow, sshd reads it from /etc/passwd. The shell comes with
+  # base, which isn't installed yet.
+  let shell = $profiles_dir | path join 'base/bin/nu'
+  mkdir /etc
 
-  let sudo_config = '/etc/sudoers.d/yard'
   $'
-  dev ALL=NOPASSWD: ($sshd_command | str join " ")
-  dev ALL=NOPASSWD: /usr/bin/zypper
-  ' | str dedent | save --force $sudo_config
-  chmod 0440 $sudo_config
-  visudo --check --file $sudo_config
+  root:*:0:0::/root:($shell)
+  dev:*:1000:1000::($home_dir):($shell)
+  ' | str dedent | save --force /etc/passwd
 
-  useradd --uid 1000 --no-create-home --user-group --shell /usr/bin/nu dev
-  passwd -d dev
-  install -d -m 0700 -o dev -g dev $home_dir $ssh_config_dir
-  install -d -o dev -g dev ...[
-    $work_dir
-    ($work_dir | path join $env.YARD_PROJECT_NAME)
-    $share_dir
-  ]
+  '
+  root:x:0:
+  dev:x:1000:
+  ' | str dedent | save --force /etc/group
+
+  mkdir (project-dir)
+  chown -R dev:dev $home_dir
+
+  '
+  experimental-features = nix-command flakes
+  build-users-group =
+  sandbox = false
+  # nix-collect-garbage links the default user profile, unused by yard, into
+  # home: at ~/.local/state/nix/profile instead of ~/.nix-profile.
+  use-xdg-base-directories = true
+  # Coding agents from numtide/llm-agents.nix. Priority 50 puts it after
+  # cache.nixos.org (40), so it only serves what that cache lacks.
+  extra-substituters = https://cache.numtide.com?priority=50
+  extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+  ' | str dedent | save --force /etc/nix/nix.conf
+
+  install -d -m 1777 /tmp
+  mkdir /var/empty
+
+  # Links into base; they resolve once it's installed. /usr/bin/env comes with
+  # the image.
+  mkdir /bin /etc/ssl/certs
+  ln -s /nix/var/nix/profiles/base/bin/sh /bin/sh
+  ln -s /nix/var/nix/profiles/base/etc/ssl/certs/ca-bundle.crt /etc/ssl/certs/ca-certificates.crt
 }
 
-# Install the tools from the project's mise.toml and mise.<env>.toml.
-export def "main install-tools" [] {
-  cd ($work_dir | path join $env.YARD_PROJECT_NAME)
-  mise install --yes --locked
+# Set the Nix profiles to the flakes' packages of the same name: boot and base
+# from the project's, tools from the dotfiles'. Then delete generations older
+# than 30 days and the store paths nothing uses any more.
+export def "main install" [
+  --delete-old # Delete all old generations, as the image build does
+] {
+  install-project-profiles
+  install-tools-profile
+  print 'Collecting garbage'
+  if $delete_old {
+    nix-collect-garbage --delete-old
+  } else {
+    nix-collect-garbage --delete-older-than 30d
+  }
+}
+
+# boot and base, from the project's flake.
+export def install-project-profiles [] {
+  cd (project-dir)
+  install-profile boot .
+  install-profile base .
+}
+
+# tools, from the dotfiles' flake, if they have one.
+export def install-tools-profile [] {
+  if ($tools_flake | path join 'flake.nix' | path exists) {
+    install-profile tools $tools_flake
+  } else if $env.YARD_MODE == 'dev' {
+    print --stderr $'No ($tools_flake), so no tools: run `yard clone`.'
+  }
+}
+
+# Set the profile to the flake's package of the same name.
+def install-profile [name: string, flake: string] {
+  let profile = $profiles_dir | path join $name
+  print $'Installing ($name) from ($flake | path expand)#($name) into ($profile)'
+  nix build --no-link --profile $profile $'($flake)#($name)'
 }

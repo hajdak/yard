@@ -1,50 +1,57 @@
-FROM docker.io/opensuse/tumbleweed:latest
+# Only a Nix to download with: none of this image's store ends up in the yard
+# image. It downloads the project flake's boot package (nixpkgs as pinned by
+# flake.lock) and copies only its closure into a separate store in /out/nix, as
+# the boot profile. boot's packages are also in base, so installing base
+# reuses them.
+FROM docker.io/nixos/nix:latest AS bootstrap
 
-COPY packages.nuon /tmp/
-RUN zypper --non-interactive install --no-recommends nushell \
-    && nu -n -c 'zypper --non-interactive install --no-recommends \
-        sudo git openssh-clients openssh-server podman docker-compose \
-        ...(open /tmp/packages.nuon)' \
-    && zypper clean --all \
-    && rm /tmp/packages.nuon
-SHELL ["nu", "-n", "-c"]
+COPY flake.nix flake.lock /tmp/yard/
+# nix copy --profile also registers the profile as a root under the path it
+# wrote, /out/nix/…, which doesn't exist in the image. /usr/bin/env from boot
+# lets the image run the yard scripts by their shebang from the start.
+RUN nix --extra-experimental-features 'nix-command flakes' \
+        copy --no-check-sigs --to /out \
+        --profile /out/nix/var/nix/profiles/boot /tmp/yard#boot \
+    && rm -r /out/nix/var/nix/gcroots/auto \
+    && mkdir -p /out/usr/bin \
+    && ln -s /nix/var/nix/profiles/boot/bin/env /out/usr/bin/env
+
+FROM scratch
 
 ARG YARD_PROJECT_NAME
 ARG YARD_PROJECT_REPO
 ARG YARD_DOTFILES_REPO
-ARG YARD_ENV=dev
+ARG YARD_MODE=dev
 
 ENV YARD_PROJECT_NAME=${YARD_PROJECT_NAME}
 ENV YARD_PROJECT_REPO=${YARD_PROJECT_REPO}
 ENV YARD_DOTFILES_REPO=${YARD_DOTFILES_REPO}
-ENV YARD_ENV=${YARD_ENV}
-# Two tool lists that both apply in every directory: mise.toml (system config)
-# for the build, used by every environment, and mise.<env>.toml (global
-# config) for one environment only, such as mise.dev.toml. A missing file adds
-# no tools.
-ENV MISE_SYSTEM_CONFIG_FILE=/home/dev/work/${YARD_PROJECT_NAME}/mise.toml
-ENV MISE_GLOBAL_CONFIG_FILE=/home/dev/work/${YARD_PROJECT_NAME}/mise.${YARD_ENV}.toml
-ENV MISE_GLOBAL_CONFIG_ROOT=/home/dev/work/${YARD_PROJECT_NAME}
-ENV MISE_IGNORED_CONFIG_PATHS=/home/dev/.config/mise
+ENV YARD_MODE=${YARD_MODE}
 ENV CONTAINER_HOST=unix:///run/podman/podman.sock
-ENV PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-ENV PATH="/home/dev/.local/share/mise/shims:${PATH}"
-ENV PATH="/home/dev/.local/bin:${PATH}"
+ENV SSL_CERT_FILE=/nix/var/nix/profiles/boot/etc/ssl/certs/ca-bundle.crt
+ENV NIX_SSL_CERT_FILE=${SSL_CERT_FILE}
+# Nix's cache (evaluation results, cache lookups, downloaded flake sources) is
+# kept with the store it refers to, in the /nix volume, not in the home one.
+ENV NIX_CACHE_HOME=/nix/cache
+ENV PATH="/home/dev/.local/bin:/nix/var/nix/profiles/tools/bin:/nix/var/nix/profiles/base/bin:/nix/var/nix/profiles/boot/bin:/usr/local/bin"
 
-COPY --from=docker.io/jdxcode/mise:latest /usr/local/bin/mise /usr/local/bin/
+# Nix runs single-user as dev, without a daemon and without root, so dev owns
+# /nix. Nothing may change the owner of store paths later: that would copy them
+# into another layer. Numeric, as the dev user doesn't exist before setup.
+COPY --from=bootstrap --chown=1000:1000 /out/nix /nix
+COPY --from=bootstrap /out/usr /usr
 COPY --chmod=755 .yard/yard-image /usr/local/bin/
-RUN yard-image setup
-
-COPY --chown=dev:dev mise.toml mise.lock /home/dev/work/${YARD_PROJECT_NAME}/
+RUN ["yard-image", "setup"]
 USER dev
-# A CI image has its tools installed in the image; a dev one installs them
-# into the home volume on first start (see yard init).
-RUN if $env.YARD_ENV == 'ci' { yard-image install-tools }
-# Copied after the install, so changes to the other environments' lists don't
-# invalidate the layer with the tools.
-COPY --chown=dev:dev mise*.toml mise*.lock /home/dev/work/${YARD_PROJECT_NAME}/
-
-COPY --chmod=755 .yard/yard /usr/local/bin/
 WORKDIR /home/dev/work/${YARD_PROJECT_NAME}
+COPY --chown=dev:dev flake.nix flake.lock ./
+
+# In ci mode, boot and base as their own layer, without old generations or
+# the nixpkgs source. In dev mode nothing, as the profiles are installed into
+# the /nix volume at container start.
+RUN ["nu", "-n", "-c", "if $env.YARD_MODE == 'ci' { yard-image install --delete-old }"]
+
+# Last, as it changes most often.
+COPY --chmod=755 .yard/yard /usr/local/bin/
 ENTRYPOINT ["yard", "entrypoint"]
 CMD ["yard", "sshd"]

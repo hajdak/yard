@@ -1,6 +1,17 @@
 #!/usr/bin/env -S nu -n
 
+use std-rfc/str
 use ./yard-image *
+
+const share_dir = $home_dir | path join 'share'
+const ssh_config_dir = $home_dir | path join '.ssh'
+const host_key = $ssh_config_dir | path join 'host_keys/id_ed25519'
+const sshd_config = $ssh_config_dir | path join 'sshd_config'
+# sshd runs as dev, so it can't bind port 22 and can only log in dev.
+const sshd_port = 2222
+const sshd_command = [
+  ($profiles_dir | path join 'base/bin/sshd') -D -e -f $sshd_config
+]
 
 def main [] {
   help main
@@ -12,20 +23,18 @@ def --wrapped "main entrypoint" [...command: string] {
   exec ...$command
 }
 
-# Configure home: tools, Nu autoload, SSH keys.
+# Configure home: Nix profiles, SSH keys, sshd configuration.
 def "main init" [] {
 
-  # Install tools on first start only; a CI image has them already.
-  # A failed install (no network, tool missing from a lockfile) must not keep
-  # the container down.
-  if $env.YARD_ENV? != 'ci' and not ($mise_installs_dir | path exists) {
-    try { main install-tools }
+  # In dev mode the profiles follow the flakes' lock files on every start; in
+  # ci mode the image has them already. A failed install (no network) must not
+  # keep the container down; it stops before collecting garbage, so it keeps
+  # what it already downloaded.
+  if $env.YARD_MODE == 'dev' {
+    try { main install } catch {|error| print --stderr $error.rendered }
   }
 
-  let autoload_dir = $nu.data-dir | path join 'vendor/autoload'
-
-  # Mise activation in Nu
-  mise activate nu | save --force ($autoload_dir | path join '01-mise.nu')
+  install -d -m 700 $ssh_config_dir
 
   # Allow SSH logging into container.
   ln -sf ...[
@@ -44,31 +53,58 @@ def "main init" [] {
     install -d -m 700 ($host_key | path dirname)
     ssh-keygen -q -t ed25519 -N '' -f $host_key
   }
+
+  # sshd doesn't pass the container environment to sessions.
+  let session_env = $env
+  | (select YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO YARD_MODE
+      CONTAINER_HOST PATH SSL_CERT_FILE NIX_SSL_CERT_FILE NIX_CACHE_HOME)
+  | update PATH { str join (char esep) } # Nu holds PATH as a list.
+  | items {|name, value| $'"($name)=($value)"' }
+  | str join ' '
+
+  $'
+  Port ($sshd_port)
+  HostKey ($host_key)
+  PidFile none
+  UsePAM no
+  AllowUsers dev
+  PasswordAuthentication no
+  KbdInteractiveAuthentication no
+  AllowAgentForwarding yes
+  Subsystem sftp internal-sftp
+  SetEnv ($session_env)
+  ' | str dedent | save --force $sshd_config
 }
 
 # Run the SSH server in the foreground.
 def "main sshd" [] {
-  exec sudo -n ...$sshd_command
+  exec ...$sshd_command
 }
 
-# Clone project repo in work dir and dotfiles repo in home dir.
+# Clone dotfiles repo in home dir and project repo in work dir, each followed
+# by installing the profiles from its flake: tools from the dotfiles, boot and
+# base from the project. Old generations are collected at the next start.
 def "main clone" [] {
   if (
     ($env.YARD_DOTFILES_REPO? | is-not-empty)
     and not ($home_dir | path join '.git' | path exists)
   ) {
+    print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'
     cd $home_dir
     git init --initial-branch main
     git remote add origin $env.YARD_DOTFILES_REPO
     git fetch
     git checkout --track --force origin/main
     git config status.showUntrackedFiles no
+    install-tools-profile
   }
 
-  let project_dir = $work_dir | path join $env.YARD_PROJECT_NAME
+  let project_dir = project-dir
   if not ($project_dir | path join '.git' | path exists) {
+    print $'Cloning project from ($env.YARD_PROJECT_REPO) into ($project_dir)'
     cd $project_dir
-    rm --force mise.toml mise.lock ...(glob mise.*.{toml,lock})
+    rm --force flake.nix flake.lock
     git clone $env.YARD_PROJECT_REPO .
+    install-project-profiles
   }
 }
