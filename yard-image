@@ -1,4 +1,4 @@
-#!/usr/bin/env -S nu -n
+#!/usr/bin/env nu
 
 use std-rfc/str
 
@@ -20,8 +20,7 @@ export def project-dir []: nothing -> string {
   $work_dir | path join $env.YARD_PROJECT_NAME
 }
 
-# Set up the image. Runs as root, in the image built from scratch, with only
-# the boot profile.
+# Set up the image. Runs as root, on Wolfi, with only the boot profile.
 def "main setup" [] {
   for name in [YARD_PROJECT_NAME YARD_PROJECT_REPO] {
     if ($env | get --optional $name | is-empty) {
@@ -32,26 +31,26 @@ def "main setup" [] {
     error make {msg: $"YARD_MODE must be dev or ci, not '($env.YARD_MODE)'"}
   }
 
-  # Users. Passwords aren't used: `*` matches none, and unlike a leading `!`
-  # sshd doesn't take it as a locked account, which would refuse key logins.
-  # Without /etc/shadow, sshd reads it from /etc/passwd. The shell comes with
-  # base, which isn't installed yet.
-  let shell = $profiles_dir | path join 'base/bin/nu'
-  mkdir /etc
+  # dev, its group and home. The shell comes with base, which isn't installed
+  # yet. The password isn't used: adduser locks it with `!`, which sshd takes
+  # as a locked account and refuses key logins; `*` matches no password
+  # without that.
+  adduser -D -u 1000 -h $home_dir -s ($profiles_dir | path join 'base/bin/nu') dev
+  'dev:*' | chpasswd -e
 
-  $'
-  root:*:0:0::/root:($shell)
-  dev:*:1000:1000::($home_dir):($shell)
-  ' | str dedent | save --force /etc/passwd
+  # install sets the owner only on the directories it's given, so both.
+  install -d -o dev -g dev $work_dir (project-dir)
 
-  '
-  root:x:0:
-  dev:x:1000:
-  ' | str dedent | save --force /etc/group
+  # The container's environment, for what doesn't inherit it: sshd passes it
+  # to SSH sessions (see `yard init`).
+  $env
+  | (select YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO YARD_MODE
+      CONTAINER_HOST PATH NIX_CACHE_HOME
+      SSL_CERT_FILE) # From Wolfi
+  | to dotenv
+  | save --force /etc/environment
 
-  mkdir (project-dir)
-  chown -R dev:dev $home_dir
-
+  mkdir /etc/nix
   '
   experimental-features = nix-command flakes
   build-users-group =
@@ -64,15 +63,6 @@ def "main setup" [] {
   extra-substituters = https://cache.numtide.com?priority=50
   extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
   ' | str dedent | save --force /etc/nix/nix.conf
-
-  install -d -m 1777 /tmp
-  mkdir /var/empty
-
-  # Links into base; they resolve once it's installed. /usr/bin/env comes with
-  # the image.
-  mkdir /bin /etc/ssl/certs
-  ln -s /nix/var/nix/profiles/base/bin/sh /bin/sh
-  ln -s /nix/var/nix/profiles/base/etc/ssl/certs/ca-bundle.crt /etc/ssl/certs/ca-certificates.crt
 }
 
 # Set the Nix profiles to the flakes' packages of the same name: boot and base

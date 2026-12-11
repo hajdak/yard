@@ -4,10 +4,12 @@ Yard is a development container for a project, built on
 [Nix](https://nixos.org). One image, built from `.yard/Containerfile`, serves
 both local development and CI.
 
-The image is built `FROM scratch`. `docker.io/nixos/nix` only provides a Nix
-to download with, and none of its store ends up in the image. Every package the
-container uses, including Nix, Nu, bash and sshd, comes from the project's
-flakes.
+The image is built on [Wolfi](https://wolfi.dev) (`wolfi-base`), which gives
+the base layout: users, `/etc`, CA certificates, and glibc at the standard
+paths, so binaries built for other Linux distributions run as they are. Every
+package the container works with, including Nix, Nu, bash and sshd, comes from
+the project's flakes. `docker.io/nixos/nix` only provides a Nix to download
+with, and none of its store ends up in the image.
 
 Examples below use `<project>` for the project name (`name:` in the project's
 `compose.yaml`) and `<port>` for the SSH port the project's `compose.yaml`
@@ -20,8 +22,8 @@ profile in the standard profile location:
 
 | Profile | Flake | Content |
 |---|---|---|
-| `boot` | `flake.nix` | Nix, CA certificates, Nu and coreutils: what the image needs before anything else is installed |
-| `base` | `flake.nix` | The system: everything in `boot`, plus bash, git, OpenSSH, Podman, and SDKs such as Rust |
+| `boot` | `flake.nix` | Nix and Nu: what the image needs before anything else is installed |
+| `base` | `flake.nix` | Everything in `boot`, plus coreutils, bash, git, OpenSSH, Podman, and SDKs such as Rust |
 | `tools` | `~/.config/yard/flake.nix`, in the dotfiles | Coding agents (from [llm-agents.nix](https://github.com/numtide/llm-agents.nix)) and tools used interactively, such as Yazi and ripgrep |
 
 The profiles are in `/nix/var/nix/profiles/<name>`. `flake.lock` pins nixpkgs,
@@ -30,24 +32,26 @@ so every machine and CI run gets the same versions.
 `tools` is the same in every project, so its flake is in the dotfiles
 repository rather than in each project. The coding agents are updated there
 once for all projects, and the daily updates never touch a project's
-repository or image build. All tools
-use llm-agents.nix's nixpkgs (`nixpkgs.follows = "llm-agents/nixpkgs"`), which
-that project builds and tests the agents with, so a single update moves them
-all. The agents come from its binary cache (`cache.numtide.com`, configured in
-`/etc/nix/nix.conf`), the rest from `cache.nixos.org`. The tools don't share
-libraries with `base`, which uses the project's nixpkgs.
+repository or image build. Each of the flake's inputs keeps its own nixpkgs:
+the agents use llm-agents.nix's, which that project builds, tests and caches
+them with, and the other tools `nixos-unstable`. The agents come from its
+binary cache (`cache.numtide.com`, configured in `/etc/nix/nix.conf`), the rest
+from `cache.nixos.org`. The store keeps once whatever the nixpkgs revisions,
+the project's for `base` included, have in common, so close revisions cost
+little extra space.
 
 ### How the image is built
 
 1. The `bootstrap` stage, on `docker.io/nixos/nix`, copies the flake's `boot`
-   package with `nix copy --profile` into a separate store, `/out/nix`, and
-   creates the link `/usr/bin/env` into `boot`.
-2. The image starts from scratch with that store, owned by `dev`, and the
-   link, so the yard scripts run by their shebang from the start.
-3. `yard-image setup` runs as root with Nu from `boot`. It writes
-   `/etc/passwd`, `/etc/group` and `/etc/nix/nix.conf`, and creates `/tmp` and
-   the links `/bin/sh` and `/etc/ssl/certs/ca-certificates.crt`, which point
-   into `base` and resolve once it's installed.
+   package with `nix copy --profile` into a separate store, `/out/nix`.
+2. The image starts from `wolfi-base`, pinned by digest, and adds Wolfi's
+   `libstdc++`, which C++ binaries such as native npm modules and editor
+   servers need. It then copies in the store, owned by `dev`.
+3. `yard-image setup` runs as root with Nu from `boot`. It creates `dev` with
+   Wolfi's `adduser`, and writes `/etc/nix/nix.conf` and `/etc/environment`.
+   The latter holds the container's environment (`PATH`, the `YARD_*`
+   variables and the like) for what doesn't inherit it: `yard init` passes it
+   to SSH sessions with sshd's `SetEnv`.
 4. In ci mode, `yard-image install --delete-old` installs `boot` and `base` as
    their own layer. It's the same command as `yard install`, which the
    container runs.
@@ -59,6 +63,18 @@ installed. `boot`'s packages are also in `base`, so they share store paths, and
 `.yard/yard-image` holds what the build runs, including `install`, and
 `.yard/yard` what only the container runs. The image copies `.yard/yard` last,
 so changing it doesn't rebuild the layer with `base`.
+
+Programs from the profiles come first on `PATH`, then Wolfi's: busybox and
+`apk`. `/bin/sh` is Wolfi's busybox `ash`. A binary downloaded outside Nix that
+needs a library Wolfi doesn't have reports it as "cannot open shared object
+file"; add its Wolfi package to the `apk add` line.
+
+To update Wolfi, replace the digest in `.yard/Containerfile` with the one
+`latest` has now, the hash of its multi-architecture index:
+
+```nu
+nix run nixpkgs#skopeo -- inspect --raw docker://cgr.dev/chainguard/wolfi-base:latest | hash sha256
+```
 
 `YARD_MODE` (build argument, also set in the container) decides when the
 profiles are installed:
@@ -153,9 +169,8 @@ exactly what CI gets.
 project describes the rest in files at its root:
 
 - `flake.nix` and `flake.lock`: the `boot` and `base` packages. `boot` must
-  contain `nix`, `cacert`, `nushell` and `coreutils`; `base` must
-  contain all of `boot`, plus `bashInteractive`, `gitMinimal` (or `git`) and
-  `openssh`.
+  contain `nix` and `nushell`; `base` must contain all of `boot`, plus
+  `bashInteractive`, `gitMinimal` (or `git`) and `openssh`.
 - `compose.yaml`, `compose.ci.yaml` and `.devcontainer.json`: the project name,
   repository URL and SSH port (each project needs its own port to run alongside
   others)

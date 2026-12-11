@@ -1,4 +1,4 @@
-#!/usr/bin/env -S nu -n
+#!/usr/bin/env nu
 
 use std-rfc/str
 use ./yard-image *
@@ -54,11 +54,10 @@ def "main init" [] {
     ssh-keygen -q -t ed25519 -N '' -f $host_key
   }
 
-  # sshd doesn't pass the container environment to sessions.
-  let session_env = $env
-  | (select YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO YARD_MODE
-      CONTAINER_HOST PATH SSL_CERT_FILE NIX_SSL_CERT_FILE NIX_CACHE_HOME)
-  | update PATH { str join (char esep) } # Nu holds PATH as a list.
+  # sshd doesn't pass the container environment to sessions: the image keeps
+  # it in /etc/environment.
+  let session_env = open /etc/environment
+  | from dotenv
   | items {|name, value| $'"($name)=($value)"' }
   | str join ' '
 
