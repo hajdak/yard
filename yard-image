@@ -12,16 +12,23 @@ def main [] {
 
 export const home_dir = '/home/dev'
 export const work_dir = $home_dir | path join 'work'
-export const profiles_dir = '/nix/var/nix/profiles'
-# The tools profile's flake, in the dotfiles.
-const tools_flake = $home_dir | path join '.config/yard'
+# The user profile's flake, in the dotfiles.
+export const user_flake = $home_dir | path join '.config/yard'
 
 export def project-dir []: nothing -> string {
   $work_dir | path join $env.YARD_PROJECT_NAME
 }
 
-# Set up the image. Runs as root, on Wolfi, with only the boot profile.
-def "main setup" [] {
+# The project's profiles have a directory of their own, so projects can share
+# one /nix.
+export def profile-dir [name: string]: nothing -> string {
+  '/nix/var/nix/profiles' | path join $env.YARD_PROJECT_NAME $name
+}
+
+# Provision the image: dev, /etc/nix/nix.conf, /etc/environment.
+#
+# Runs as root, on Wolfi, with only the boot profile.
+def "main provision" [] {
   for name in [YARD_PROJECT_NAME YARD_PROJECT_REPO] {
     if ($env | get --optional $name | is-empty) {
       error make {msg: $"build argument ($name) is not set"}
@@ -31,11 +38,11 @@ def "main setup" [] {
     error make {msg: $"YARD_MODE must be dev or ci, not '($env.YARD_MODE)'"}
   }
 
-  # dev, its group and home. The shell comes with base, which isn't installed
+  # dev, its group and home. The shell comes with project, which isn't installed
   # yet. The password isn't used: adduser locks it with `!`, which sshd takes
   # as a locked account and refuses key logins; `*` matches no password
   # without that.
-  adduser -D -u 1000 -h $home_dir -s ($profiles_dir | path join 'base/bin/nu') dev
+  adduser -D -u 1000 -h $home_dir -s (profile-dir project | path join 'bin/nu') dev
   'dev:*' | chpasswd -e
 
   # install sets the owner only on the directories it's given, so both.
@@ -50,7 +57,6 @@ def "main setup" [] {
   | to dotenv
   | save --force /etc/environment
 
-  mkdir /etc/nix
   '
   experimental-features = nix-command flakes
   build-users-group =
@@ -65,41 +71,61 @@ def "main setup" [] {
   ' | str dedent | save --force /etc/nix/nix.conf
 }
 
-# Set the Nix profiles to the flakes' packages of the same name: boot and base
-# from the project's, tools from the dotfiles'. Then delete generations older
-# than 30 days and the store paths nothing uses any more.
-export def "main install" [
-  --delete-old # Delete all old generations, as the image build does
+# In ci mode, bake boot and project into the image.
+#
+# They go into their own layer, without old generations or the nixpkgs
+# source. In dev mode nothing, as the profiles are installed into the /nix
+# volume at container start.
+def "main bake" [] {
+  if $env.YARD_MODE == 'ci' {
+    main install project
+    main clean --all
+  }
+}
+
+# Install all profiles: project and user.
+#
+# Sets the Nix profiles to the flakes' packages of the same name: boot and
+# project from the project's flake, user from the dotfiles'.
+export def "main install" [] {
+  main install project
+  main install user
+}
+
+# Install project, and boot with it, from the project's flake.
+export def "main install project" [] {
+  cd (project-dir)
+  install-profile boot .
+  install-profile project .
+}
+
+# Install user from the dotfiles' flake, if they have one.
+export def "main install user" [] {
+  if ($user_flake | path join 'flake.nix' | path exists) {
+    install-profile user $user_flake
+  } else {
+    print --stderr $'No ($user_flake), so no user profile: run `yard setup`.'
+  }
+}
+
+# Delete old profile generations and unused store paths.
+#
+# Without --all, generations older than 30 days. The current generations
+# always stay.
+export def "main clean" [
+  --all # Delete all old generations, not only those older than 30 days
 ] {
-  install-project-profiles
-  install-tools-profile
-  print 'Collecting garbage'
-  if $delete_old {
+  if $all {
     nix-collect-garbage --delete-old
   } else {
     nix-collect-garbage --delete-older-than 30d
   }
 }
 
-# boot and base, from the project's flake.
-export def install-project-profiles [] {
-  cd (project-dir)
-  install-profile boot .
-  install-profile base .
-}
-
-# tools, from the dotfiles' flake, if they have one.
-export def install-tools-profile [] {
-  if ($tools_flake | path join 'flake.nix' | path exists) {
-    install-profile tools $tools_flake
-  } else if $env.YARD_MODE == 'dev' {
-    print --stderr $'No ($tools_flake), so no tools: run `yard clone`.'
-  }
-}
-
 # Set the profile to the flake's package of the same name.
 def install-profile [name: string, flake: string] {
-  let profile = $profiles_dir | path join $name
+  let profile = profile-dir $name
+  mkdir ($profile | path dirname)
   print $'Installing ($name) from ($flake | path expand)#($name) into ($profile)'
   nix build --no-link --profile $profile $'($flake)#($name)'
 }

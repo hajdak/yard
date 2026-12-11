@@ -1,16 +1,19 @@
 # Only a Nix to download with: none of this image's store ends up in the yard
 # image. It downloads the project flake's boot package (nixpkgs as pinned by
 # flake.lock) and copies only its closure into a separate store in /out/nix, as
-# the boot profile. boot's packages are also in base, so installing base
+# the boot profile. boot's packages are also in project, so installing project
 # reuses them.
 FROM docker.io/nixos/nix:latest AS bootstrap
+
+ARG YARD_PROJECT_NAME
 
 COPY flake.nix flake.lock /tmp/yard/
 # nix copy --profile also registers the profile as a root under the path it
 # wrote, /out/nix/…, which doesn't exist in the image.
-RUN nix --extra-experimental-features 'nix-command flakes' \
+RUN mkdir -p /out/nix/var/nix/profiles/${YARD_PROJECT_NAME} \
+    && nix --extra-experimental-features 'nix-command flakes' \
         copy --no-check-sigs --to /out \
-        --profile /out/nix/var/nix/profiles/boot /tmp/yard#boot \
+        --profile /out/nix/var/nix/profiles/${YARD_PROJECT_NAME}/boot /tmp/yard#boot \
     && rm -r /out/nix/var/nix/gcroots/auto
 
 # Wolfi gives the base layout: users, /etc, CA certificates and glibc at the
@@ -36,25 +39,26 @@ ENV CONTAINER_HOST=unix:///run/podman/podman.sock
 # kept with the store it refers to, in the /nix volume, not in the home one.
 ENV NIX_CACHE_HOME=/nix/cache
 
-ENV PATH=/nix/var/nix/profiles/boot/bin:$PATH
-ENV PATH=/nix/var/nix/profiles/base/bin:$PATH
-ENV PATH=/nix/var/nix/profiles/tools/bin:$PATH
+# The project's profiles, in a directory of its own (see `profile-dir` in
+# yard-image).
+ENV PATH=/nix/var/nix/profiles/${YARD_PROJECT_NAME}/boot/bin:$PATH
+ENV PATH=/nix/var/nix/profiles/${YARD_PROJECT_NAME}/project/bin:$PATH
+ENV PATH=/nix/var/nix/profiles/${YARD_PROJECT_NAME}/user/bin:$PATH
 ENV PATH=/home/dev/.local/bin:$PATH
 
 # Nix runs single-user as dev, without a daemon and without root, so dev owns
 # /nix. Nothing may change the owner of store paths later: that would copy them
-# into another layer. Numeric, as the dev user doesn't exist before setup.
+# into another layer. Numeric, as the dev user doesn't exist before provision.
 COPY --from=bootstrap --chown=1000:1000 /out/nix /nix
 COPY --chmod=755 .yard/yard-image /usr/local/bin/
-RUN yard-image setup
+RUN yard-image provision
 USER dev
 WORKDIR /home/dev/work/${YARD_PROJECT_NAME}
 COPY --chown=dev:dev flake.nix flake.lock ./
 
-# In ci mode, boot and base as their own layer, without old generations or
-# the nixpkgs source. In dev mode nothing, as the profiles are installed into
-# the /nix volume at container start.
-RUN ["nu", "-c", "if $env.YARD_MODE == 'ci' { yard-image install --delete-old }"]
+# In ci mode, boot and project baked in as their own layer (see `yard-image
+# bake`). In dev mode nothing.
+RUN yard-image bake
 
 # Last, as it changes most often.
 COPY --chmod=755 .yard/yard /usr/local/bin/

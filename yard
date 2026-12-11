@@ -9,9 +9,6 @@ const host_key = $ssh_config_dir | path join 'host_keys/id_ed25519'
 const sshd_config = $ssh_config_dir | path join 'sshd_config'
 # sshd runs as dev, so it can't bind port 22 and can only log in dev.
 const sshd_port = 2222
-const sshd_command = [
-  ($profiles_dir | path join 'base/bin/sshd') -D -e -f $sshd_config
-]
 
 def main [] {
   help main
@@ -31,7 +28,10 @@ def "main init" [] {
   # keep the container down; it stops before collecting garbage, so it keeps
   # what it already downloaded.
   if $env.YARD_MODE == 'dev' {
-    try { main install } catch {|error| print --stderr $error.rendered }
+    try {
+      main install
+      main clean
+    } catch {|error| print --stderr $error.rendered }
   }
 
   install -d -m 700 $ssh_config_dir
@@ -77,13 +77,38 @@ def "main init" [] {
 
 # Run the SSH server in the foreground.
 def "main sshd" [] {
-  exec ...$sshd_command
+  exec (profile-dir project | path join 'bin/sshd') -D -e -f $sshd_config
 }
 
-# Clone dotfiles repo in home dir and project repo in work dir, each followed
-# by installing the profiles from its flake: tools from the dotfiles, boot and
-# base from the project. Old generations are collected at the next start.
-def "main clone" [] {
+# Update the lock files of both flakes: project and user.
+#
+# Run `yard install` to set the profiles to them.
+def "main update" [] {
+  main update project
+  main update user
+}
+
+# Update the project flake's lock file, for boot and project.
+def "main update project" [] {
+  nix flake update --flake (project-dir)
+  print 'Run `yard install project` to apply it, and commit flake.lock.'
+}
+
+# Update the dotfiles flake's lock file, for user: coding agents and tools.
+def "main update user" [] {
+  if not ($user_flake | path join 'flake.nix' | path exists) {
+    error make {msg: $'No ($user_flake): run `yard setup`.'}
+  }
+  nix flake update --flake $user_flake
+  print $'Run `yard install user` to apply it, and commit and push ($user_flake | path join flake.lock).'
+}
+
+# Clone the dotfiles and the project, and install their profiles.
+#
+# Dotfiles repo in home dir and project repo in work dir, each followed by
+# installing the profiles from its flake: user from the dotfiles, boot and
+# project from the project. Old generations are collected at the next start.
+def "main setup" [] {
   if (
     ($env.YARD_DOTFILES_REPO? | is-not-empty)
     and not ($home_dir | path join '.git' | path exists)
@@ -95,7 +120,7 @@ def "main clone" [] {
     git fetch
     git checkout --track --force origin/main
     git config status.showUntrackedFiles no
-    install-tools-profile
+    main install user
   }
 
   let project_dir = project-dir
@@ -104,6 +129,6 @@ def "main clone" [] {
     cd $project_dir
     rm --force flake.nix flake.lock
     git clone $env.YARD_PROJECT_REPO .
-    install-project-profiles
+    main install project
   }
 }
