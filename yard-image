@@ -1,4 +1,5 @@
-#!/usr/bin/env nu
+#!/usr/bin/nu
+# Wolfi's Nu, by its path: the project profile, first on PATH, has none.
 
 use std-rfc/str
 
@@ -25,9 +26,9 @@ export def profile-dir [name: string]: nothing -> string {
   '/nix/var/nix/profiles' | path join $env.YARD_PROJECT_NAME $name
 }
 
-# Provision the image: dev, /etc/nix/nix.conf, /etc/environment.
+# Provision the image: dev, /nix, /etc/nix/nix.conf, /etc/environment.
 #
-# Runs as root, on Wolfi, with only the boot profile.
+# Runs as root, on Wolfi, with its Nu and the image's static Nix.
 def "main provision" [] {
   for name in [YARD_PROJECT_NAME YARD_PROJECT_REPO] {
     if ($env | get --optional $name | is-empty) {
@@ -38,15 +39,19 @@ def "main provision" [] {
     error make {msg: $"YARD_MODE must be dev or ci, not '($env.YARD_MODE)'"}
   }
 
-  # dev, its group and home. The shell comes with project, which isn't installed
-  # yet. The password isn't used: adduser locks it with `!`, which sshd takes
-  # as a locked account and refuses key logins; `*` matches no password
-  # without that.
-  adduser -D -u 1000 -h $home_dir -s (profile-dir project | path join 'bin/nu') dev
+  # dev, its group and home. The shell is Wolfi's Nu, there before any
+  # profile is installed. The password isn't used: adduser locks it with `!`,
+  # which sshd takes as a locked account and refuses key logins; `*` matches
+  # no password without that.
+  adduser -D -u 1000 -h $home_dir -s /usr/bin/nu dev
   'dev:*' | chpasswd -e
 
   # install sets the owner only on the directories it's given, so both.
   install -d -o dev -g dev $work_dir (project-dir)
+
+  # Nix runs single-user as dev, without a daemon and without root, so dev
+  # owns /nix. An empty volume mounted there takes its owner from it.
+  install -d -o dev -g dev /nix
 
   # The container's environment, for what doesn't inherit it: sshd passes it
   # to SSH sessions (see `yard init`).
@@ -71,9 +76,9 @@ def "main provision" [] {
   ' | str dedent | save --force /etc/nix/nix.conf
 }
 
-# In ci mode, bake boot and project into the image.
+# In ci mode, bake project into the image.
 #
-# They go into their own layer, without old generations or the nixpkgs
+# It goes into its own layer, without old generations or the nixpkgs
 # source. In dev mode nothing, as the profiles are installed into the /nix
 # volume at container start.
 def "main bake" [] {
@@ -85,18 +90,20 @@ def "main bake" [] {
 
 # Install all profiles: project and user.
 #
-# Sets the Nix profiles to the flakes' packages of the same name: boot and
-# project from the project's flake, user from the dotfiles'.
+# Sets the Nix profiles to the flakes' packages of the same name: project from
+# the project's flake, user from the dotfiles'.
 export def "main install" [] {
   main install project
   main install user
 }
 
-# Install project, and boot with it, from the project's flake.
+# Install project from the project's flake.
+#
+# Then warns when the image's Nix isn't the one the project's flake.lock has.
 export def "main install project" [] {
   cd (project-dir)
-  install-profile boot .
   install-profile project .
+  check-image-nix
 }
 
 # Install user from the dotfiles' flake, if they have one.
@@ -111,10 +118,24 @@ export def "main install user" [] {
 # Delete old profile generations and unused store paths.
 #
 # Without --all, generations older than 30 days. The current generations
-# always stay.
+# always stay. In dev mode /nix is shared by every project's yard, so this
+# cleans up after all of them.
 export def "main clean" [
   --all # Delete all old generations, not only those older than 30 days
 ] {
+  if $env.YARD_MODE == 'dev' {
+    print --stderr ("
+      /nix is shared by every project's yard: this also deletes other
+      projects' old generations, and what only their result links or
+      nix-direnv keep.
+      " | str dedent)
+    if $all {
+      print --stderr ("
+        With --all, their running containers can lose programs that still
+        run from an old generation, such as sshd: restart them.
+        " | str dedent)
+    }
+  }
   if $all {
     nix-collect-garbage --delete-old
   } else {
@@ -128,4 +149,21 @@ def install-profile [name: string, flake: string] {
   mkdir ($profile | path dirname)
   print $'Installing ($name) from ($flake | path expand)#($name) into ($profile)'
   nix build --no-link --profile $profile $'($flake)#($name)'
+}
+
+# Warn when the image's Nix differs from the static Nix in the flake.lock of
+# the current directory: the lock was updated after the image was built.
+def check-image-nix [] {
+  try {
+    let image = nix --version | split row ' ' | last
+    let lock = nix eval --raw .#nix-static.version
+    if $image != $lock {
+      print --stderr ($"
+        The image's Nix is ($image), flake.lock has ($lock): rebuild the
+        image to update it.
+        " | str dedent)
+    }
+  } catch {
+    print --stderr "Couldn't compare the image's Nix with flake.lock's."
+  }
 }

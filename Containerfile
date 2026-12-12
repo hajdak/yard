@@ -1,29 +1,28 @@
 # Only a Nix to download with: none of this image's store ends up in the yard
-# image. It downloads the project flake's boot package (nixpkgs as pinned by
-# flake.lock) and copies only its closure into a separate store in /out/nix, as
-# the boot profile. boot's packages are also in project, so installing project
-# reuses them.
+# image. It downloads the project flake's static Nix (nixpkgs as pinned by
+# flake.lock): a single binary, with nix-store, nix-env and the like as links
+# to it. It needs nothing from /nix/store, so it runs whatever /nix holds. The
+# package's bin/nix is itself a link into the store, so it's copied as the
+# file it points to.
 FROM docker.io/nixos/nix:latest AS bootstrap
 
-ARG YARD_PROJECT_NAME
-
 COPY flake.nix flake.lock /tmp/yard/
-# nix copy --profile also registers the profile as a root under the path it
-# wrote, /out/nix/…, which doesn't exist in the image.
-RUN mkdir -p /out/nix/var/nix/profiles/${YARD_PROJECT_NAME} \
-    && nix --extra-experimental-features 'nix-command flakes' \
-        copy --no-check-sigs --to /out \
-        --profile /out/nix/var/nix/profiles/${YARD_PROJECT_NAME}/boot /tmp/yard#boot \
-    && rm -r /out/nix/var/nix/gcroots/auto
+RUN nix --extra-experimental-features 'nix-command flakes' \
+        build --out-link /tmp/nix-static /tmp/yard#nix-static \
+    && mkdir /out \
+    && cp -P /tmp/nix-static/bin/* /out/ \
+    && cp -L --remove-destination /tmp/nix-static/bin/nix /out/nix
 
 # Wolfi gives the base layout: users, /etc, CA certificates and glibc at the
-# standard paths, so binaries built for other distributions run. Everything
-# else comes from Nix. Pinned to the multi-architecture index digest; update
-# it with the digest `latest` has now.
+# standard paths, so binaries built for other distributions run, and Nu for
+# the yard scripts and the login shell. Everything else comes from Nix. Pinned
+# to the multi-architecture index digest; update it with the digest `latest`
+# has now.
 FROM cgr.dev/chainguard/wolfi-base@sha256:3a97cc2ccbb589a53d256882949da5ec51d043b5c832c8ceeea7e48c732a00ee
 
-# For C++ binaries, such as native npm modules and editor servers.
-RUN apk add --no-cache libstdc++
+# libstdc++ for C++ binaries, such as native npm modules and editor servers.
+RUN apk add --no-cache libstdc++ nushell
+COPY --from=bootstrap /out/ /usr/local/bin/
 
 ARG YARD_PROJECT_NAME
 ARG YARD_PROJECT_REPO
@@ -41,23 +40,18 @@ ENV NIX_CACHE_HOME=/nix/cache
 
 # The project's profiles, in a directory of its own (see `profile-dir` in
 # yard-image).
-ENV PATH=/nix/var/nix/profiles/${YARD_PROJECT_NAME}/boot/bin:$PATH
 ENV PATH=/nix/var/nix/profiles/${YARD_PROJECT_NAME}/project/bin:$PATH
 ENV PATH=/nix/var/nix/profiles/${YARD_PROJECT_NAME}/user/bin:$PATH
 ENV PATH=/home/dev/.local/bin:$PATH
 
-# Nix runs single-user as dev, without a daemon and without root, so dev owns
-# /nix. Nothing may change the owner of store paths later: that would copy them
-# into another layer. Numeric, as the dev user doesn't exist before provision.
-COPY --from=bootstrap --chown=1000:1000 /out/nix /nix
 COPY --chmod=755 .yard/yard-image /usr/local/bin/
 RUN yard-image provision
 USER dev
 WORKDIR /home/dev/work/${YARD_PROJECT_NAME}
 COPY --chown=dev:dev flake.nix flake.lock ./
 
-# In ci mode, boot and project baked in as their own layer (see `yard-image
-# bake`). In dev mode nothing.
+# In ci mode, project baked in as its own layer (see `yard-image bake`). In
+# dev mode nothing.
 RUN yard-image bake
 
 # Last, as it changes most often.
