@@ -2,34 +2,59 @@
 
 Yard is a development container for a project, built on
 [Nix](https://nixos.org). One image, built from `.yard/Containerfile`, serves
-both local development and CI.
+both local development and CI, and is the same for every project: the
+container's environment names the project when it starts.
 
-The image is built on [Wolfi](https://wolfi.dev) (`wolfi-base`), which gives
-the base layout: users, `/etc`, CA certificates, and glibc at the standard
-paths, so binaries built for other Linux distributions run as they are, and
-Nu, for the `yard` scripts and the login shell. Nix is a static binary from the
-project's flake, and every other package the container works with, including
-bash and sshd, comes from the flakes too. `docker.io/nixos/nix` only provides a
+The image is built from scratch: everything in it comes from Nix flakes,
+including Nix, Nu, bash, git and sshd, and what the base layout links to
+(`/bin/sh`, `/usr/bin/env`, CA certificates, and a loader at the standard path,
+so binaries built for other Linux distributions run). `docker.io/nixos/nix` only provides a
 Nix to download with, and none of its store ends up in the image.
 
 Examples below use `<project>` for the project name (`name:` in the project's
 `compose.yaml`) and `<port>` for the SSH port the project's `compose.yaml`
 publishes.
 
-## Tools: two Nix profiles
+## Everything in /yard
 
-Each profile is a package of the same name in a flake, installed as a Nix
-profile in the standard profile location:
+Everything yard adds to the image is in `/yard`, so `ls -l /yard` shows the
+state of a yard at a glance, and `yard status` in more detail (see [Yard
+status](#yard-status)):
 
-| Profile | Flake | Content |
+```
+/yard/
+├── bin/                # the yard scripts: yard, yard-image
+├── flake.nix           # .yard/flake.nix, what the image package is built from
+├── flake.lock
+├── image    → /nix/store/<version>-yard-image
+└── profiles/
+    ├── project → /nix/var/nix/profiles/<project>/project
+    └── user    → /nix/var/nix/profiles/<project>/user
+```
+
+Only what other programs look for at standard paths is outside it: `/etc`
+(`passwd`, `group`, `nsswitch.conf`, `nix/nix.conf`, `environment`, CA
+certificates, `services`, `protocols`), `/bin/sh`, `/usr/bin/env` and the
+loader, all generated, most of them links into `/yard/image`.
+
+## Tools: the image package and two Nix profiles
+
+Each comes from a package of the same name in a flake:
+
+| | Flake | Content |
 |---|---|---|
-| `project` | `flake.nix` | coreutils, bash, git, OpenSSH, Podman, and SDKs such as Rust |
+| `image` | `.yard/flake.nix` | Everything the image is made of: Nix, Nu, CA certificates, [nix-ld](https://github.com/nix-community/nix-ld), and the container's tools: bash, coreutils, git, OpenSSH, curl, Podman and the like. Fixed by the image: `/yard/image` |
+| `project` | `flake.nix` | The project's SDKs, such as Rust, the JDK with Maven, and Bun |
 | `user` | `~/.config/yard/flake.nix`, in the dotfiles | Coding agents (from [llm-agents.nix](https://github.com/numtide/llm-agents.nix)) and tools used interactively, such as Yazi and ripgrep |
 
-The profiles are in `/nix/var/nix/profiles/<project>/<name>`, a directory per
-project, as every project's yard shares one `/nix` (see [One Nix store for all
-projects](#one-nix-store-for-all-projects)). `flake.lock` pins nixpkgs, so
-every machine and CI run gets the same versions.
+`project` and `user` are Nix profiles, installed at every start, in
+`/nix/var/nix/profiles/<project>/<name>`, a directory per project, as every
+project's yard shares one `/nix` (see [One Nix store for all
+projects](#one-nix-store-for-all-projects)). The image doesn't know the
+project, so `PATH` has them through links at the same path in every yard,
+`/yard/profiles/{project,user}`, which `yard init` points at the project's at
+every start. Each flake's `flake.lock` pins nixpkgs, so every machine and CI
+run gets the same versions.
 
 `user` is the same in every project, so its flake is in the dotfiles
 repository rather than in each project. The coding agents are updated there
@@ -44,60 +69,64 @@ little extra space.
 
 ### How the image is built
 
-1. The `bootstrap` stage, on `docker.io/nixos/nix`, downloads the flake's
-   `nix-static` package: Nix as a single static binary, with `nix-store`,
-   `nix-env` and the like as links to it.
-2. The image starts from `wolfi-base`, pinned by digest, and adds Wolfi's
-   `nushell`, and `libstdc++`, which C++ binaries such as native npm modules
-   and editor servers need. It then copies in the static Nix, into
-   `/usr/local/bin`.
-3. `yard-image provision` runs as root. It creates `dev` with Wolfi's
-   `adduser`, and `/nix` owned by `dev`, and writes `/etc/nix/nix.conf` and
-   `/etc/environment`.
-   The latter holds the container's environment (`PATH`, the `YARD_*`
-   variables and the like) for what doesn't inherit it: `yard init` passes it
-   to SSH sessions with sshd's `SetEnv`.
-4. In ci mode, `yard-image bake` installs `project` as its own layer, with
-   `yard install project` and `yard clean --all`, the same commands the
-   container has.
+1. The `bootstrap` stage, on `docker.io/nixos/nix`, builds `.yard`'s `image`
+   package and copies its closure into a separate store, `/out/nix`: what
+   building it needed stays in that stage. It links `/yard/image` to the
+   package, and adds a root for it to `/nix/var/nix/gcroots/yard`, named by
+   its version (see [Image versions](#image-versions)).
+2. The image starts from `scratch` and copies in that store, owned by `dev`,
+   and `/yard`, with `.yard/flake.nix` and `flake.lock` and the `yard`
+   scripts.
+3. `yard-image provision` runs as root with Nu from `/yard/image`, in exec
+   form, as there is no shell before it. It links the base layout into
+   `/yard/image` (`/bin/sh`, `/usr/bin/env`, the loader, `/etc/ssl/certs`,
+   `/etc/services`, `/etc/protocols`), creates `/tmp`, `/root` and `dev`'s
+   directories, and writes `/etc/passwd`, `/etc/group` with `dev`,
+   `/etc/nsswitch.conf` and `/etc/nix/nix.conf`. It creates
+   `/etc/environment` and `/yard/profiles` owned by `dev`, for `yard init` to
+   fill at every start. Nothing in the image depends on a project.
 
-Nu and Nix are outside `/nix`, so the `yard` scripts run whatever `/nix` holds:
-an empty volume, the image's own, or one shared with other projects. The
-scripts run on Wolfi's Nu (`#!/usr/bin/nu`), which is also `dev`'s login
-shell, and with the static Nix, the only Nix in the container.
+At every start, `yard init`, run by the entrypoint, sets the container up for
+its project, from its environment: `YARD_PROJECT_NAME` and `YARD_PROJECT_REPO`
+(required; without them the container doesn't start), and
+`YARD_DOTFILES_REPO`, which the project's `compose.yaml` sets. It creates
+`~/work/<project>`, links the project's profiles, marks the image version and
+the project as used (for `yard clean`), installs the profiles, and writes
+`/etc/environment` with the container's environment (`PATH`, the `YARD_*`
+variables and the like), for what doesn't inherit it. Tools such as Rex read
+it for SSH remotes, and `yard init` also passes it to SSH sessions with
+sshd's `SetEnv`.
 
-The static Nix comes from the project's `flake.lock` as it was when the image
-was built. `yard install project` warns when the lock has since moved to
-another Nix version: rebuild the image to pick it up. `yard update project`
-warns when cache.nixos.org doesn't have the new lock's static Nix for every
-system, since image builds would then compile Nix, which takes 10-30 minutes.
-Nu's version comes from Wolfi, so it changes with the base image digest.
+The `yard` scripts run on Nu from `/yard/image`, which is also `dev`'s login
+shell.
 
 `.yard/yard-image` holds what the build runs, including `install` and
 `clean`, and `.yard/yard` what only the container runs, such as `update`. The
-image copies `.yard/yard` last, so changing it doesn't rebuild the layer with
-`project`.
+image copies `.yard/yard` last, so changing it rebuilds only that layer.
 
-Programs from the profiles come first on `PATH`, then Nix in `/usr/local/bin`,
-then Wolfi's: Nu, busybox and `apk`. `/bin/sh` is Wolfi's busybox `ash`. A
-binary downloaded outside Nix that needs a library Wolfi doesn't have reports
-it as "cannot open shared object file"; add its Wolfi package to the `apk add`
-line.
+`PATH` has the profiles, `user`, then `project`, then `/yard/image`, then
+`/yard/bin`, then `/usr/bin` and `/bin`, with only the links into
+`/yard/image`. `/bin/sh` is bash from `/yard/image`.
 
-To update Wolfi, replace the digest in `.yard/Containerfile` with the one
-`latest` has now, the hash of its multi-architecture index:
+`/yard/flake.nix` and `flake.lock` are what the image package was built from,
+as `/etc/nixos` is for NixOS. Like the rest of the image they're fixed by the
+build: change `.yard` and rebuild. `nix build path:/yard#image` builds the
+same package again.
 
-```nu
-nix run nixpkgs#skopeo -- inspect --raw docker://cgr.dev/chainguard/wolfi-base:latest | hash sha256
-```
+A binary downloaded outside Nix, such as a native npm module or an editor
+server, runs with nix-ld, linked as the standard loader
+(`/lib/ld-linux-aarch64.so.1` or `/lib64/ld-linux-x86-64.so.2`): it loads
+glibc and the libraries in `/yard/image/share/nix-ld/lib`
+(`NIX_LD`, `NIX_LD_LIBRARY_PATH`), libstdc++ and zlib. One that needs a library
+that isn't there reports it as "cannot open shared object file"; add its
+package to `nixLdLibraries` in `.yard/flake.nix`.
 
-`YARD_MODE` (build argument, also set in the container) decides when the
-profiles are installed:
+Where the profiles come from:
 
-| `YARD_MODE` | `project` | `user` |
-|---|---|---|
-| `dev` | at container start, into the shared `/nix` volume | at container start once the dotfiles are cloned, into the shared `/nix` volume |
-| `ci` | in the image, as its own layer | not installed |
+| | `image` | `project` | `user` |
+|---|---|---|---|
+| Development | copied into the shared `/nix` volume by the `seed` service, if it isn't there; updated by rebuilding the image | at container start, into the shared `/nix` volume, once the project is cloned; an install failure leaves the profiles as they were | at container start, into the shared `/nix` volume, once the dotfiles are cloned |
+| CI (`CI=true`) | copied into CI's cached `/nix` by the `seed` service, if it isn't there | at container start, into CI's cached `/nix`; an install failure fails the run | not installed: there are no dotfiles |
 
 Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
 `/nix`.
@@ -123,15 +152,21 @@ volume is `external` in `compose.yaml`, so no project owns it and `podman
 compose down -v` doesn't remove it; it's created once (see [First
 start](#first-start)).
 
-Nix and Nu, which the `yard` scripts run with, aren't in `/nix`, so a new
-project's yard starts on the shared volume like on an empty one: it installs
-its profiles, downloading only the store paths that aren't there yet. Two
-containers can install at the same time, as Nix locks the store.
+A new project's yard installs its own profiles, downloading only the store
+paths that aren't there yet. Two containers can install at the same time, as
+Nix locks the store.
 
 Garbage collection is shared too, so it's left to `yard clean`, run by hand:
 
+- It deletes the image versions and the projects' profiles that no yard has
+  started with for 30 days, except its own (see [Image
+  versions](#image-versions)). Every start marks its image version and
+  project as used. A yard that runs longer than that without a restart can
+  lose them: restart it. To keep a project's profiles anyway, start its yard
+  once in a while.
 - It deletes old generations of every project's profiles, not only of the
-  container's own. Current generations always stay.
+  container's own: those older than 30 days, or with `--all` all of them.
+  Current generations always stay.
 - It sees what other containers' running Nix commands use, but not what their
   other processes use. `yard clean --all` can delete an old generation another
   project's container still runs a program from, such as sshd; restart that
@@ -142,10 +177,54 @@ Garbage collection is shared too, so it's left to `yard clean`, run by hand:
   their collection deletes what it keeps. `yard install` uses profiles, which
   are in `/nix`, and creates no such roots.
 
-Each project's image has the static Nix of its own `flake.lock`, so different
-Nix versions use the one store. Keep the projects' nixpkgs reasonably current:
-a newer Nix may upgrade the store's database, which an older one then can't
-open until its image is rebuilt.
+### Image versions
+
+Nix-built programs run only from `/nix/store`, and the `/nix` volume hides the
+image's own `/nix`. So the image package, with the Nix and Nu a yard needs
+before it can install anything and what the base layout links to, must be in
+the shared `/nix` too. The `seed` service in `compose.yaml` puts it there:
+before the yard starts, it runs `yard-image seed` from the same image, with
+the volume mounted at `/target/nix`, so the image's own `/nix` stays visible,
+and copies in what's missing of the package.
+
+The package's store path is the image's version: its hash, such as
+`b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever anything in
+`.yard/flake.nix` or `flake.lock` does, and stays the same otherwise, so two
+images built from the same `.yard` have the same version and share it. Each
+version has its own root in `/nix/var/nix/gcroots/yard`, named by it, which
+keeps it from `yard clean` until no yard has used it for 30 days. `seed` and
+every start set the root's time, so its time says when a yard last used it.
+
+So yards from different images run on one `/nix` side by side, each with its
+own Nix, Nu, tools and `/bin/sh`, and an image never changes what another
+yard runs. Nix's store database is shared, so the versions' Nix must agree on
+its format, as any Nix releases close to each other do.
+
+To update the image's tools:
+
+```nu
+nix flake update --flake ~/work/<project>/.yard  # the latest nixpkgs
+```
+
+Commit `.yard/flake.lock` and rebuild the image with `podman compose up -d
+--build`: its new version comes into `/nix` on that start. Other projects get
+it when their `.yard` is updated and their image rebuilt; until then they run
+their own version.
+
+### Yard status
+
+`yard status` shows the state of the yard and of the `/nix` it shares:
+
+- this yard's image version, and the nixpkgs revision its `flake.lock` pins;
+- the project, its repository, and whether its flake is there yet;
+- its profiles: the current generation, when it was installed and its store
+  path;
+- the image versions in `/nix`, when a yard last used each and whether it's
+  this yard's;
+- the projects in `/nix`, when their yard last started, and their profiles.
+
+What `yard clean` would delete is what's listed as last used more than 30
+days ago and isn't this yard's.
 
 ### SSH and Dev Container access
 
@@ -160,8 +239,8 @@ There are two ways to work in the same container:
 
 ### Quick tool updates
 
-Tools such as coding agents release new versions often. In dev mode, every
-container start sets the profiles to what `~/work/<project>/flake.lock` and
+Tools such as coding agents release new versions often. Every container
+start sets the profiles to what `~/work/<project>/flake.lock` and
 `~/.config/yard/flake.lock` say, so updating them doesn't need an image
 rebuild:
 
@@ -199,36 +278,55 @@ starting it is a single command:
 podman compose up -d --build
 ```
 
-### Immutable image for CI
+### CI with a cached /nix
 
-With `YARD_MODE=ci`, the `project` profile is installed during the image
-build, in its own layer, so a CI job doesn't have to download it on every run.
-The layer keeps only the current `project`: the nixpkgs source and old
-generations are collected. The `user` profile isn't installed at all.
-`compose.ci.yaml` removes the host
-mounts and both volumes, and mounts only the checked-out sources:
+CI runs the same image as development, and installs `project` at container
+start the same way, into a `/nix` that CI keeps in its cache between runs, so
+a run downloads only what the cached `/nix` doesn't have. `compose.ci.yaml`
+passes `CI` into the container (`true` on CI systems such as GitHub Actions),
+so a failed install fails the run instead of leaving an older profile from the
+cached `/nix`, and tools in the container see they run in CI. It replaces
+the host mounts and both volumes with the checked-out sources and `/nix` from
+the directory `YARD_NIX_DIR`, and the `seed` service's volume with the same
+directory, so the image's version is copied into the cached `/nix` if it
+isn't there yet. Only what's missing is copied.
+
+`.github/workflows/ci.yaml`:
+
+1. restores `/nix` from the cache, keyed on `flake.lock` and
+   `.yard/flake.lock`; after a lock change it restores the latest `/nix`
+   instead, so only what changed is downloaded;
+2. builds the image and runs the project's commands in it;
+3. if the locks changed, runs `yard clean --all`, so `/nix` keeps only what the
+   current profiles use and the image versions of the last 30 days, and
+   saves it under the new key.
+
+The cache stores `/nix` as one archive, so every run restores the whole of
+it, and a run with new locks saves the whole of it again. To run it locally:
 
 ```nu
-docker compose -f compose.yaml -f compose.ci.yaml up --build
+YARD_NIX_DIR=<dir> docker compose -f compose.yaml -f compose.ci.yaml run --rm -T yard <command>
 ```
+
+`<dir>` must belong to uid 1000, `dev` in the container.
 
 ### Same setup locally and on CI
 
-Local development and CI use the same Containerfile, the same `yard` scripts and
-the same `flake.nix` and `flake.lock`. A tool version that works locally is
-exactly what CI gets.
+Local development and CI use the same image, the same `yard` scripts, the
+same start (`yard init` installs `project`) and the same `flake.nix` and
+`flake.lock`. A tool version that works locally is exactly what CI gets.
 
 ### Reusable in other projects
 
 `.yard` holds nothing specific to a project and can be copied as-is. Each
 project describes the rest in files at its root:
 
-- `flake.nix` and `flake.lock`: the `project` and `nix-static` packages.
-  `project` must contain `bashInteractive`, `gitMinimal` (or `git`) and
-  `openssh`; `nix-static` is `pkgsStatic.nix`.
+- `flake.nix` and `flake.lock`: the `project` package, with the project's
+  SDKs. The tools every yard needs, sshd included, are in the image.
 - `compose.yaml`, `compose.ci.yaml` and `.devcontainer.json`: the project name,
   repository URL and SSH port (each project needs its own port to run alongside
-  others)
+  others). `compose.yaml` names the project in the container's `environment`;
+  `compose.ci.yaml` only changes the mounts and the mode.
 - `.containerignore`: the files the build may see
 
 The `user` profile isn't part of a project: it comes from
@@ -300,33 +398,31 @@ Build and start the container:
 podman compose up -d --build
 ```
 
-On the first start of a project, the container installs the `project` profile
-before it starts the SSH server. That takes a few minutes for the first project
-on a machine (a few GB of downloads), less for the next ones, which reuse what
-the store has. SSH and Dev Container connections aren't possible until it's
-done. Check progress with `podman compose logs -f
-yard`.
+On the first start of a project, `~/work/<project>` is empty: the image has
+no project, so there's no `project` profile to install yet, and the container
+starts with only the image's tools, sshd and git among them.
 
-If the install fails, for example without network, the log shows the errors.
-Without `project` there is no SSH server yet, so the container stops; fix the
-cause and start it again (`podman compose up -d`), which retries the install.
-Once `project` is installed, a later failed install only leaves the profiles as
-they were, and the container starts as usual.
-
-Then connect with `ssh <project>-yard` or as a Dev Container, and clone the
+Connect with `ssh <project>-yard` or as a Dev Container, and clone the
 dotfiles into `~` and the project into `~/work/<project>`. Each clone that
 succeeds is followed by installing the profile from its flake: `user` from
-the dotfiles, `project` from the project (its lock may differ from the image's
-copy). A repository that's already there is skipped.
+the dotfiles, `project` from the project. A repository that's already there
+is skipped.
 
 ```nu
 yard setup
 ```
 
 This is needed once per home volume. Both repositories use SSH URLs, so it
-needs a forwarded agent or the optional key above. Until then,
-`~/work/<project>` only contains `flake.nix` and `flake.lock` from the image,
-and there are no tools.
+needs a forwarded agent or the optional key above. Installing `project` takes
+a few minutes for the first project on a machine (a few GB of downloads),
+less for the next ones, which reuse what the store has.
+
+From then on, every start installs the profiles from the flakes' lock files
+before it starts the SSH server, so SSH and Dev Container connections wait
+for it; check progress with `podman compose logs -f yard`. If the install
+fails, for example without network, the log shows the errors, and the
+container starts as usual with the profiles as they were. Fix the cause and
+run `yard install`, or restart the container.
 
 To start a project's profiles over, remove its directory in the shared
 volume, from its yard, and restart the container, which installs them again:

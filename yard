@@ -1,5 +1,5 @@
-#!/usr/bin/nu
-# Wolfi's Nu, by its path: the project profile, first on PATH, has none.
+#!/usr/bin/env nu
+# Nu from the image package, on PATH.
 
 use std-rfc/str
 use ./yard-image *
@@ -21,14 +21,32 @@ def --wrapped "main entrypoint" [...command: string] {
   exec ...$command
 }
 
-# Configure home: Nix profiles, SSH keys, sshd configuration.
+# Configure the container: the project, Nix profiles, SSH keys,
+# /etc/environment, sshd configuration.
+#
+# The image is the same for every project: the container's environment names
+# the project (YARD_PROJECT_NAME, YARD_PROJECT_REPO, YARD_DOTFILES_REPO).
 def "main init" [] {
+  for name in [YARD_PROJECT_NAME YARD_PROJECT_REPO] {
+    if ($env | get --optional $name | is-empty) {
+      error make {msg: $"environment variable ($name) is not set"}
+    }
+  }
 
-  # In dev mode the profiles follow the flakes' lock files on every start; in
-  # ci mode the image has them already. A failed install (no network) must not
-  # keep the container down. No garbage collection: /nix is shared by every
-  # project's yard, so that's left to `yard clean`.
-  if $env.YARD_MODE == 'dev' {
+  mkdir (project-dir)
+  main link
+  main mark-used
+
+  # The profiles follow the flakes' lock files on every start. Until `yard
+  # setup` clones the project and the dotfiles, there are no flakes, and only
+  # the image's tools. A failed install (no network) must not keep a dev
+  # container down. In CI (CI=true, set by the CI system and passed by
+  # compose.ci.yaml) it fails the run, which would otherwise use an older
+  # profile from the cached /nix. No garbage collection: /nix is shared by
+  # every project's yard, so that's left to `yard clean`.
+  if $env.CI? == 'true' {
+    main install
+  } else {
     try { main install } catch {|error| print --stderr $error.rendered }
   }
 
@@ -52,12 +70,14 @@ def "main init" [] {
     ssh-keygen -q -t ed25519 -N '' -f $host_key
   }
 
-  # sshd doesn't pass the container environment to sessions: the image keeps
-  # it in /etc/environment.
-  let session_env = open /etc/environment
-  | from dotenv
-  | items {|name, value| $'"($name)=($value)"' }
-  | str join ' '
+  # The container's environment, for what doesn't inherit it: sshd passes it
+  # to SSH sessions with SetEnv, and tools that read /etc/environment, such
+  # as Rex for SSH remotes, see only that and PATH.
+  let session_env = $env
+  | (select --optional YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO
+      CONTAINER_HOST PATH NIX_CACHE_HOME NIX_LD NIX_LD_LIBRARY_PATH SSL_CERT_FILE)
+  | compact
+  $session_env | to dotenv | save --force /etc/environment
 
   $'
   Port ($sshd_port)
@@ -69,13 +89,54 @@ def "main init" [] {
   KbdInteractiveAuthentication no
   AllowAgentForwarding yes
   Subsystem sftp internal-sftp
-  SetEnv ($session_env)
+  SetEnv ($session_env | items {|name, value| $'"($name)=($value)"' } | str join ' ')
   ' | str dedent | save --force $sshd_config
 }
 
+# Show the state of this yard, and of the /nix it may share with other
+# projects' yards: image versions and projects' profiles, and when a yard last
+# used them (`yard clean` deletes those unused for 30 days).
+def "main status" [] {
+  let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
+  let flake = (project-dir) | path join 'flake.nix'
+  print ({
+    image: (image-version)
+    nixpkgs: $'($nixpkgs.rev | str substring 0..11), ($nixpkgs.lastModified * 1_000_000_000 | into datetime | format date '%Y-%m-%d')'
+    project: $env.YARD_PROJECT_NAME
+    repository: $env.YARD_PROJECT_REPO
+    'project flake': (if ($flake | path exists) { $flake } else { 'none: run `yard setup`' })
+    ci: ($env.CI? == 'true')
+  } | table)
+
+  print 'Profiles:'
+  print ([project user] | each {|name| profile-status $name } | table)
+  print 'Image versions in /nix:'
+  print (versions | table)
+  print 'Projects in /nix:'
+  print (projects | table)
+}
+
+# A profile of this project: its current generation and when it was set.
+def profile-status [name: string]: nothing -> record {
+  let profile = profile-dir $name
+  if not ($profile | path exists --no-symlink) {
+    return {profile: $name, generation: null, installed: null, 'store path': 'not installed'}
+  }
+  let generation = ls --long --directory $profile | get 0.target
+  let generation_link = $profile | path dirname | path join $generation
+  {
+    profile: $name
+    generation: ($generation | parse --regex '-(?<n>\d+)-link$' | get 0.n | into int)
+    installed: (ls --long --directory $generation_link | get 0.modified)
+    'store path': (ls --long --directory $generation_link | get 0.target)
+  }
+}
+
 # Run the SSH server in the foreground.
+#
+# sshd from PATH, by its absolute path, without which it doesn't start.
 def "main sshd" [] {
-  exec (profile-dir project | path join 'bin/sshd') -D -e -f $sshd_config
+  exec (which sshd | get 0.path) -D -e -f $sshd_config
 }
 
 # Clone the dotfiles and the project, and install their profiles.
@@ -102,7 +163,6 @@ def "main setup" [] {
   if not ($project_dir | path join '.git' | path exists) {
     print $'Cloning project from ($env.YARD_PROJECT_REPO) into ($project_dir)'
     cd $project_dir
-    rm --force flake.nix flake.lock
     git clone $env.YARD_PROJECT_REPO .
     main install project
   }
@@ -117,13 +177,8 @@ def "main update" [] {
 }
 
 # Update the project flake's lock file.
-#
-# Then checks that cache.nixos.org has the lock's static Nix, which image
-# builds copy into the image.
 def "main update project" [] {
-  cd (project-dir)
-  nix flake update
-  check-static-nix-cached
+  nix flake update --flake (project-dir)
   print 'Run `yard install project` to apply it, and commit flake.lock.'
 }
 
@@ -137,29 +192,4 @@ def "main update user" [] {
     Run `yard install user` to apply it, and commit and push
     ($user_flake | path join flake.lock).
     ' | str dedent)
-}
-
-# Warn when cache.nixos.org lacks the static Nix of the current directory's
-# flake.lock, for any system the flake has packages for: image builds there
-# would compile Nix.
-def check-static-nix-cached [] {
-  let paths = nix eval --json .#packages --apply 'builtins.mapAttrs (system: packages: packages.nix-static.outPath)'
-  | from json
-  let missing = $paths
-  | transpose system path
-  | where {|it| (nix path-info --store https://cache.nixos.org $it.path | complete).exit_code != 0 }
-  | get system
-  if ($missing | is-empty) {
-    print ($"
-      Static Nix for this lock is in cache.nixos.org:
-      ($paths | columns | str join ', ').
-      " | str dedent)
-  } else {
-    print --stderr ($"
-      Static Nix for this lock isn't in cache.nixos.org for
-      ($missing | str join ', '). Image builds there would compile Nix, which
-      takes 10-30 minutes: keep the previous flake.lock or try again in a few
-      days.
-      " | str dedent)
-  }
 }
