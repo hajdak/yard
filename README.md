@@ -313,7 +313,9 @@ Commit and push `~/.config/yard/flake.lock` in the dotfiles, so other yards get
 the same tools on their next start (after a `git pull` in `~`).
 
 Only store paths that changed are downloaded. A profile keeps its earlier
-generations, so `nix profile rollback --profile /nix/var/nix/profiles/<project>/<name>`
+generations: `yard history` (or `yard history project` or `yard history user`)
+shows what each install changed, such as `git: 2.50.1 → 2.51.0`, and
+`nix profile rollback --profile /nix/var/nix/profiles/<project>/<name>`
 undoes an update. `yard clean` removes generations older than 30 days and
 the store paths nothing uses any more, and `yard clean --all` all old
 generations, of every project (see [One Nix store for all

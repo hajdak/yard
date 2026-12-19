@@ -200,6 +200,36 @@ def "main list user" []: nothing -> table {
   packages user
 }
 
+# Show what each install changed in both profiles, with versions.
+#
+# Packages added, removed or updated, and sizes. Generation by generation, as
+# far back as there are generations: `yard clean` deletes those older than 30
+# days.
+def "main history" [] {
+  history project
+  history user
+}
+
+# Show what each install changed in the project profile.
+def "main history project" [] {
+  history project
+}
+
+# Show what each install changed in the user profile.
+def "main history user" [] {
+  history user
+}
+
+def history [profile: string] {
+  let dir = profile-dir $profile
+  if not ($dir | path exists) {
+    print --stderr $'No ($profile) profile yet: run `yard install ($profile)`.'
+    return
+  }
+  print $'($profile):'
+  nix profile diff-closures --profile $dir
+}
+
 # The packages of the image package or of a profile: what its store path, a
 # buildEnv, links to (its references), by name, version and outputs, such as
 # curl's bin and man. Empty for a profile not installed yet.
