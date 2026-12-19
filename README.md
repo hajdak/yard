@@ -271,6 +271,17 @@ git push origin v1.0.0
 What `yard clean` would delete is what's listed as last used more than 30
 days ago and isn't this yard's.
 
+### What's installed
+
+`yard list` shows the packages of the image and of both profiles, with their
+versions, and `yard list image`, `yard list project` or `yard list user` those
+of one. They're what each one's store path links to, so what's installed now,
+not what a newer lock file would install. It's a table, which Nu can filter:
+
+```nu
+yard list | where name =~ git
+```
+
 ### SSH and Dev Container access
 
 There are two ways to work in the same container:

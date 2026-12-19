@@ -178,6 +178,61 @@ def profile-status [name: string]: nothing -> record {
   }
 }
 
+# List the packages of the image and of both profiles, with their versions.
+def "main list" []: nothing -> table {
+  [image project user]
+  | each {|profile| packages $profile | each { insert profile $profile | move profile --first } }
+  | flatten
+}
+
+# List the image package's packages, with their versions.
+def "main list image" []: nothing -> table {
+  packages image
+}
+
+# List the project profile's packages, with their versions.
+def "main list project" []: nothing -> table {
+  packages project
+}
+
+# List the user profile's packages, with their versions.
+def "main list user" []: nothing -> table {
+  packages user
+}
+
+# The packages of the image package or of a profile: what its store path, a
+# buildEnv, links to (its references), by name, version and outputs, such as
+# curl's bin and man. Empty for a profile not installed yet.
+def packages [profile: string]: nothing -> table {
+  let link = if $profile == 'image' { $image_link } else { profile-dir $profile }
+  if not ($link | path exists) {
+    print --stderr $'No ($profile) profile yet: run `yard install ($profile)`.'
+    return []
+  }
+  ^nix-store --query --references ($link | path expand)
+  | lines
+  | each { path basename | str substring 33.. | split-store-name }
+  | group-by name version --to-table
+  | each {|package|
+    {
+      name: $package.name
+      version: $package.version
+      outputs: ($package.items.output | where $it != '' | str join ', ')
+    }
+  }
+  | sort-by name
+}
+
+# A store path's name, without the hash, split into name, version and output
+# as Nix splits it (builtins.parseDrvName): the version starts at the first
+# dash not followed by a letter. An output other than out ends it, as in
+# gcc-14.3.0-lib.
+def split-store-name []: string -> record {
+  $in
+  | parse --regex '^(?<name>.*?)(?:-(?<version>[^a-zA-Z].*?))?(?:-(?<output>bin|dev|lib|man|doc|info|debug|static))?$'
+  | first
+}
+
 # Run the SSH server in the foreground: the image's default command.
 #
 # By its absolute path: sshd re-executes itself for each connection, and
