@@ -18,7 +18,7 @@ def main [] {
 # Container entrypoint: set the container up (`yard init`), then run its
 # command.
 #
-# Run by `nix shell` (see .yard/Containerfile), which puts the image package
+# Run by `nix shell` (see Containerfile), which puts the image package
 # in front of PATH: remove it, so the profiles come first again, and /yard/image
 # stands for it.
 def --wrapped "main entrypoint" [...command: string] {
@@ -46,9 +46,9 @@ def "main init" [] {
   # The profiles follow the flakes' lock files on every start. Until `yard
   # setup` clones the project and the dotfiles, there are no flakes, and only
   # the image's tools. A failed install (no network) must not keep a dev
-  # container down. In CI (CI=true, set by the CI system and passed by
-  # compose.ci.yaml) it fails the run, which would otherwise use an older
-  # profile from the cached /nix. No garbage collection: /nix is shared by
+  # container down. In CI (CI=true, set by the CI system and passed by the
+  # project's compose.ci.yaml) it fails the run, which would otherwise use an
+  # older profile from the cached /nix. No garbage collection: /nix is shared by
   # every project's yard, so that's left to `yard clean`.
   if $env.CI? == 'true' {
     main install

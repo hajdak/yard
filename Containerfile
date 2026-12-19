@@ -1,20 +1,20 @@
 # Only a Nix to download with: none of this image's store ends up in the yard
-# image. It gets .yard's nix and image packages (nixpkgs as pinned by
-# .yard/flake.lock).
+# image. It gets the nix and image packages of flake.nix (nixpkgs as pinned by
+# flake.lock).
 FROM docker.io/nixos/nix:latest AS bootstrap
 
 ENV NIX_CONFIG="experimental-features = nix-command flakes"
 # Into /out/yard, so the image's /yard gets the files the build used. Nix
 # fails on a lock out of date with flake.nix (--no-update-lock-file) instead of
 # writing a new one into the image.
-COPY .yard/flake.nix .yard/flake.lock /out/yard/
+COPY flake.nix flake.lock /out/yard/
 
 # Nix, statically linked, into /yard/bin: one file, outside /nix. Only from
 # the binary cache (--max-jobs 0): Hydra builds nixStatic, but a nixpkgs
 # revision it failed for would build it here, with a whole musl toolchain.
 RUN nix=$(nix build --max-jobs 0 --no-update-lock-file --no-link \
         --print-out-paths 'path:/out/yard#nix^out') \
-    || { echo 'No nixStatic. If the error above says it would have to be built, it is not in the binary cache for this nixpkgs: wait for the next nixos-unstable, or pin .yard/flake.lock back.' >&2; exit 1; } \
+    || { echo 'No nixStatic. If the error above says it would have to be built, it is not in the binary cache for this nixpkgs: wait for the next nixos-unstable, or pin flake.lock back.' >&2; exit 1; } \
     && mkdir -p /out/yard/bin \
     && cp -L "$nix/bin/nix" /out/yard/bin/ \
     && cp -P "$nix"/bin/nix-* /out/yard/bin/
@@ -51,7 +51,7 @@ ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 ENV NIX_LD=/yard/image/share/nix-ld/lib/ld.so
 ENV NIX_LD_LIBRARY_PATH=/yard/image/share/nix-ld/lib
 
-# Everything yard adds is in /yard (see .yard/README.md): the project's
+# Everything yard adds is in /yard (see README.md): the project's
 # profiles, through links `yard init` makes to them, the image package, Nix
 # and the yard scripts. Then /usr/bin and /bin, with only the links `yard-image
 # provision` makes into the image package. Each line goes in front: project
@@ -75,13 +75,13 @@ COPY --from=bootstrap /out/yard /yard
 
 # The base layout, dev and the configuration, as root. No shell before it, so
 # in exec form.
-COPY --chmod=755 .yard/yard-image /yard/bin/
+COPY --chmod=755 yard-image /yard/bin/
 RUN ["yard-image", "provision"]
 USER dev
 WORKDIR /home/dev
 
 # Last, as it changes most often.
-COPY --chmod=755 .yard/yard /yard/bin/
+COPY --chmod=755 yard /yard/bin/
 # Copies what a /nix volume lacks of the image package from /yard/nix, which
 # takes a moment if it has it all, and runs `yard entrypoint` with it. Exec
 # form, without a shell: there's none before the copy. Only for this copy,

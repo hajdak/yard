@@ -5,7 +5,7 @@
 use std-rfc/str
 
 # Build-time part of yard, and what the runtime script shares with it. Kept
-# apart from .yard/yard, so changing that doesn't invalidate the image layers
+# apart from yard, so changing that doesn't invalidate the image layers
 # that run this.
 
 def main [] {
@@ -30,7 +30,7 @@ export const image_link = $yard_dir | path join 'image'
 
 # A root for each image version in /nix, every project's yard sharing it:
 # links named by the version to the image package's store path. The
-# entrypoint copies the package into /nix (see .yard/Containerfile), and `yard
+# entrypoint copies the package into /nix (see Containerfile), and `yard
 # init` adds its root.
 export const version_roots_dir = '/nix/var/nix/gcroots/yard'
 

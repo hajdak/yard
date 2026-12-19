@@ -1,8 +1,8 @@
 {
   description = "Yard: everything the image is made of";
 
-  # The same in every project, as .yard is. The image package's store path is
-  # the image's version (see README.md).
+  # The same in every project, as the image is. The image package's store
+  # path is the image's version (see README.md).
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
