@@ -110,9 +110,10 @@ sshd's `SetEnv`.
 The `yard` scripts run on Nu from `/yard/image`, which is also `dev`'s login
 shell.
 
-`yard-image` holds what the build runs, including `install` and `clean`, and
-`yard` what only the container runs, such as `update`. The image copies
-`yard` last, so changing it rebuilds only that layer.
+`yard-image` holds what the build runs, `provision`, and the paths both
+scripts share; `yard` everything the container runs: `init`, `install`,
+`clean`, `status`, `update` and the like. The image copies `yard` last, so
+changing it rebuilds only that layer.
 
 `PATH` has the profiles, `project`, then `user`, then `~/.local/bin`, then
 `/yard/image`, then `/yard/bin`, with Nix, then `/usr/bin` and `/bin`, with

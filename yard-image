@@ -4,9 +4,9 @@
 
 use std-rfc/str
 
-# Build-time part of yard, and what the runtime script shares with it. Kept
-# apart from yard, so changing that doesn't invalidate the image layers
-# that run this.
+# Build-time part of yard: provisioning the image, and the paths the runtime
+# script, yard, shares with it. Kept apart from yard, so changing that doesn't
+# invalidate the image layers that run this.
 
 def main [] {
   help main
@@ -14,12 +14,6 @@ def main [] {
 
 export const home_dir = '/home/dev'
 export const work_dir = $home_dir | path join 'work'
-# The user profile's flake, in the dotfiles.
-export const user_flake = $home_dir | path join '.config/yard'
-
-export def project-dir []: nothing -> string {
-  $work_dir | path join $env.YARD_PROJECT_NAME
-}
 
 # Everything yard adds to the image, in one place to look at.
 export const yard_dir = '/yard'
@@ -28,45 +22,11 @@ export const yard_dir = '/yard'
 # link to its store path. Its hash is the image's version.
 export const image_link = $yard_dir | path join 'image'
 
-# A root for each image version in /nix, every project's yard sharing it:
-# links named by the version to the image package's store path. The
-# entrypoint copies the package into /nix (see Containerfile), and `yard
-# init` adds its root.
-export const version_roots_dir = '/nix/var/nix/gcroots/yard'
-
-export def image-version []: nothing -> string {
-  image-store-path | path basename | str substring 0..31
-}
-
-def image-store-path []: nothing -> string {
-  ls --long --directory $image_link | get 0.target
-}
-
-export const profiles_dir = '/nix/var/nix/profiles'
-
-# The project's profiles have a directory of their own, so projects can share
-# one /nix.
-export def project-profiles-dir []: nothing -> string {
-  $profiles_dir | path join $env.YARD_PROJECT_NAME
-}
-
-export def profile-dir [name: string]: nothing -> string {
-  project-profiles-dir | path join $name
-}
-
 # Links to the project's profiles, at the same path in every yard, so PATH
 # doesn't depend on the project: the image is the same for every project, which
 # is named only when its container starts. Outside /nix, which every yard
 # shares, and outside home, a volume.
 export const profile_links_dir = $yard_dir | path join 'profiles'
-
-# Link the project's profiles, project and user, into profile_links_dir. The
-# profiles needn't exist yet.
-export def "main link" [] {
-  for name in [project user] {
-    ln -sfn (profile-dir $name) ($profile_links_dir | path join $name)
-  }
-}
 
 # Provision the image: the base layout, dev, /etc/nix/nix.conf.
 #
@@ -150,135 +110,4 @@ def "main provision" [] {
   extra-substituters = https://cache.numtide.com?priority=50
   extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
   ' | str dedent | save --force /etc/nix/nix.conf
-}
-
-# Mark this yard's image version and project as used, for `yard clean`, which
-# deletes those no yard has used for a while: make the version's root anew, so
-# its time is now, and touch the project's profiles directory.
-export def "main mark-used" [] {
-  mkdir $version_roots_dir
-  ln -sfn (image-store-path) ($version_roots_dir | path join (image-version))
-  mkdir (project-profiles-dir)
-  touch (project-profiles-dir)
-}
-
-# Install the project's profiles: project and user.
-#
-# Sets the Nix profiles to the flakes' packages of the same name: project from
-# the project's flake, user from the dotfiles'.
-export def "main install" [] {
-  main install project
-  main install user
-}
-
-# Install project from the project's flake, if it's there.
-export def "main install project" [] {
-  if ((project-dir) | path join 'flake.nix' | path exists) {
-    install-profile (profile-dir project) $'(project-dir)#project'
-  } else {
-    print --stderr $'No flake.nix in (project-dir), so no project profile: run `yard setup`.'
-  }
-}
-
-# Install user from the dotfiles' flake, if they have one.
-export def "main install user" [] {
-  if ($user_flake | path join 'flake.nix' | path exists) {
-    install-profile (profile-dir user) $'($user_flake)#user'
-  } else if $env.CI? != 'true' {
-    # CI has no dotfiles, so no user profile, and nothing to report.
-    print --stderr $'No ($user_flake), so no user profile: run `yard setup`.'
-  }
-}
-
-# How long an image version or a project's profiles stay in /nix after a yard
-# last used them, and old profile generations after they were replaced.
-export const keep_unused = 30day
-
-# Delete what no yard uses any more from /nix, and then unused store paths.
-#
-# Image versions and projects' profiles no yard has started for 30 days,
-# except this yard's own, and old profile generations older than 30 days, or
-# with --all all of them. The current generations always stay.
-export def "main clean" [
-  --all # Delete all old generations, not only those older than 30 days
-] {
-  print --stderr ("
-    If /nix is shared by other projects' yards, as the yard-nix volume is,
-    this also deletes their old generations, and what only their result links
-    or nix-direnv keep. A yard running longer than 30 days without a restart
-    can lose its image version or its profiles: restart it.
-    " | str dedent)
-  if $all {
-    print --stderr ("
-      With --all, their running containers can lose programs that still run
-      from an old generation, such as sshd: restart them.
-      " | str dedent)
-  }
-
-  for version in (unused-versions) {
-    print $'Deleting image version ($version.version), last used ($version."last used")'
-    rm ($version_roots_dir | path join $version.version)
-  }
-  for project in (unused-projects) {
-    print $'Deleting the profiles of ($project.project), last used ($project."last used")'
-    rm --recursive ($profiles_dir | path join $project.project)
-  }
-
-  if $all {
-    nix-collect-garbage --delete-old
-  } else {
-    nix-collect-garbage --delete-older-than $'($keep_unused / 1day | into int)d'
-  }
-}
-
-# The image versions in /nix: when a yard last used each, and whether it's
-# this yard's.
-export def versions []: nothing -> table {
-  if not ($version_roots_dir | path exists) { return [] }
-  let own = image-version
-  ls --long --all $version_roots_dir
-  | each {|root|
-    {
-      version: ($root.name | path basename)
-      'last used': $root.modified
-      'this yard': (($root.name | path basename) == $own)
-    }
-  }
-  | sort-by 'last used' --reverse
-}
-
-# The projects with profiles in /nix: when a yard last used each, which
-# profiles it has, and whether it's this yard's.
-export def projects []: nothing -> table {
-  ls --long --all $profiles_dir
-  | where type == dir and ($it.name | path basename) != 'per-user'
-  | each {|dir|
-    let name = $dir.name | path basename
-    {
-      project: $name
-      'last used': $dir.modified
-      profiles: (
-        ls --all $dir.name
-        | where type == symlink and $it.name !~ '-\d+-link$'
-        | get name | path basename | str join ", "
-      )
-      'this yard': ($name == $env.YARD_PROJECT_NAME?)
-    }
-  }
-  | sort-by 'last used' --reverse
-}
-
-def unused-versions []: nothing -> table {
-  versions | where {|v| not $v.'this yard' and $v.'last used' < ((date now) - $keep_unused) }
-}
-
-def unused-projects []: nothing -> table {
-  projects | where {|p| not $p.'this yard' and $p.'last used' < ((date now) - $keep_unused) }
-}
-
-# Set the profile to the flake output.
-def install-profile [profile: string, installable: string] {
-  mkdir ($profile | path dirname)
-  print $'Installing ($installable) into ($profile)'
-  nix build --no-link --profile $profile $installable
 }
