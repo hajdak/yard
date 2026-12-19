@@ -50,6 +50,10 @@ ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 # with glibc and these libraries from the image package.
 ENV NIX_LD=/yard/image/share/nix-ld/lib/ld.so
 ENV NIX_LD_LIBRARY_PATH=/yard/image/share/nix-ld/lib
+# UTF-8 without a locale package: glibc has C.UTF-8 built in.
+ENV LANG=C.UTF-8
+# Terminal descriptions, including those of newer terminals (see flake.nix).
+ENV TERMINFO_DIRS=/yard/image/share/terminfo
 
 # Everything yard adds is in /yard (see README.md): the project's
 # profiles, through links `yard entrypoint` makes to them, the image package, Nix

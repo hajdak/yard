@@ -72,6 +72,12 @@
               xz
               less
               which
+              # Terminal descriptions (TERMINFO_DIRS) for programs that draw on
+              # the screen, such as less and top: ncurses' own, and those of
+              # terminals ncurses lacks.
+              ncurses
+              ghostty.terminfo
+              kitty.terminfo
               gawk # awk, which many scripts and installers assume
               procps # ps, kill, top, free
               curl
