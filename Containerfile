@@ -22,7 +22,7 @@ RUN nix=$(nix build --max-jobs 0 --no-update-lock-file --no-link \
 # The image package's closure, copied by that Nix into a separate store, so
 # what building it needed stays in this stage. /yard/image links to it: its
 # store path is the image's version. Its root in /nix/var/nix/gcroots/yard is
-# made at every start, by `yard init`.
+# made at every start, by `yard entrypoint`.
 #
 # /yard/nix is the same store again, as hardlinks, so it takes no space: the
 # source the entrypoint copies the image package from into a /nix volume,
@@ -36,7 +36,7 @@ RUN image=$(nix build --no-update-lock-file --no-link \
 
 # The yard image, the same for every project, on an empty one: everything in
 # it comes from the image package, /yard/image. The project is named when the
-# container starts, by its environment (see `yard init`): YARD_PROJECT_NAME,
+# container starts, by its environment (see `yard entrypoint`): YARD_PROJECT_NAME,
 # YARD_PROJECT_REPO and YARD_DOTFILES_REPO.
 FROM scratch AS image
 
@@ -52,7 +52,7 @@ ENV NIX_LD=/yard/image/share/nix-ld/lib/ld.so
 ENV NIX_LD_LIBRARY_PATH=/yard/image/share/nix-ld/lib
 
 # Everything yard adds is in /yard (see README.md): the project's
-# profiles, through links `yard init` makes to them, the image package, Nix
+# profiles, through links `yard entrypoint` makes to them, the image package, Nix
 # and the yard scripts. Then /usr/bin and /bin, with only the links `yard-image
 # provision` makes into the image package. Each line goes in front: project
 # first, so its pinned SDKs are the ones CI has too, then user, then

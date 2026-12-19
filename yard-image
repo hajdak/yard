@@ -33,7 +33,7 @@ export const profile_links_dir = $yard_dir | path join 'profiles'
 #
 # Runs as root, on an empty image with only /nix and /yard, with Nu from the
 # image package. The base layout links into /yard/image. Nothing about a
-# project: that's named when the container starts (see `yard init`).
+# project: that's named when the container starts (see `yard entrypoint`).
 def "main provision" [] {
   # root, dev and their groups, first, so what follows can name them, and
   # where to look them up. dev's shell is Nu from the image package. `*`
@@ -89,7 +89,7 @@ def "main provision" [] {
   # profile links are made at every container start, as dev.
   install -d -o dev -g dev $home_dir $work_dir $profile_links_dir
 
-  # The container's environment, for what doesn't inherit it: `yard init`
+  # The container's environment, for what doesn't inherit it: `yard entrypoint`
   # writes it at every start, as dev, so it's dev's.
   install -o dev -g dev -m 644 /dev/null /etc/environment
 

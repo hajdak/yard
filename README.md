@@ -57,7 +57,7 @@ Each comes from a package of the same name in a flake:
 project's yard shares one `/nix` (see [One Nix store for all
 projects](#one-nix-store-for-all-projects)). The image doesn't know the
 project, so `PATH` has them through links at the same path in every yard,
-`/yard/profiles/{project,user}`, which `yard init` points at the project's at
+`/yard/profiles/{project,user}`, which `yard entrypoint` points at the project's at
 every start. Each flake's `flake.lock` pins nixpkgs, so every machine and CI
 run gets the same versions.
 
@@ -91,20 +91,20 @@ little extra space.
    `/etc/services`, `/etc/protocols`), creates `/tmp`, `/root` and `dev`'s
    directories, and writes `/etc/passwd`, `/etc/group` with `dev`,
    `/etc/nsswitch.conf` and `/etc/nix/nix.conf`. It creates
-   `/etc/environment` and `/yard/profiles` owned by `dev`, for `yard init` to
+   `/etc/environment` and `/yard/profiles` owned by `dev`, for `yard entrypoint` to
    fill at every start. Nothing in the image depends on a project.
 
 At every start, the entrypoint, `nix shell /yard/image --command yard
 entrypoint`, copies what `/nix` lacks of the image package (see [Image
-versions](#image-versions)). Then `yard init` sets the container up for
-its project, from its environment: `YARD_PROJECT_NAME` and `YARD_PROJECT_REPO`
+versions](#image-versions)). Then `yard entrypoint` sets the container up
+for its project, from its environment: `YARD_PROJECT_NAME` and `YARD_PROJECT_REPO`
 (required; without them the container doesn't start), and
 `YARD_DOTFILES_REPO`, which the project's `compose.yaml` sets. It creates
 `~/work/<project>`, links the project's profiles, marks the image version and
 the project as used (for `yard clean`), installs the profiles, and writes
 `/etc/environment` with the container's environment (`PATH`, the `YARD_*`
 variables and the like), for what doesn't inherit it. Tools such as Rex read
-it for SSH remotes, and `yard init` also passes it to SSH sessions with
+it for SSH remotes, and `yard entrypoint` also passes it to SSH sessions with
 sshd's `SetEnv`.
 
 The `yard` scripts run on Nu from `/yard/image`, which is also `dev`'s login
@@ -358,7 +358,7 @@ YARD_NIX_DIR=<dir> docker compose -f compose.yaml -f compose.ci.yaml run --rm -T
 ### Same setup locally and on CI
 
 Local development and CI use the same image, the same `yard` scripts, the
-same start (`yard init` installs `project`) and the same `flake.nix` and
+same start (`yard entrypoint` installs `project`) and the same `flake.nix` and
 `flake.lock`. A tool version that works locally is exactly what CI gets.
 
 ### Using yard in a project

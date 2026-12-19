@@ -48,24 +48,25 @@ def main [] {
   help main
 }
 
-# Container entrypoint: set the container up (`yard init`), then run its
-# command.
+# Container entrypoint, run by the image: set it up, then run its command.
 #
-# Run by `nix shell` (see Containerfile), which puts the image package
-# in front of PATH: remove it, so the profiles come first again, and /yard/image
-# stands for it.
+# The command is by default `yard sshd`. Run by `nix shell` (see
+# Containerfile), which puts the image package in front of PATH: remove it, so
+# the profiles come first again, and /yard/image stands for it.
 def --wrapped "main entrypoint" [...command: string] {
   $env.PATH = $env.PATH | where {|dir| not ($dir | str starts-with '/nix/store/') }
-  main init
+  init
   exec ...$command
 }
 
-# Configure the container: the project, Nix profiles, SSH keys,
-# /etc/environment, sshd configuration.
+# Set the container up, at every start: the project, Nix profiles, SSH keys,
+# /etc/environment, sshd configuration. Not a command: the running sshd
+# wouldn't see what it changes, and the YARD_* variables are fixed when the
+# container is created.
 #
 # The image is the same for every project: the container's environment names
 # the project (YARD_PROJECT_NAME, YARD_PROJECT_REPO, YARD_DOTFILES_REPO).
-def "main init" [] {
+def init [] {
   for name in [YARD_PROJECT_NAME YARD_PROJECT_REPO] {
     if ($env | get --optional $name | is-empty) {
       error make {msg: $"environment variable ($name) is not set"}
@@ -73,8 +74,8 @@ def "main init" [] {
   }
 
   mkdir (project-dir)
-  main link
-  main mark-used
+  link-profiles
+  mark-used
 
   # The profiles follow the flakes' lock files on every start. Until `yard
   # setup` clones the project and the dotfiles, there are no flakes, and only
@@ -137,9 +138,10 @@ def link-key [source: string, link: string] {
   }
 }
 
-# Show the state of this yard, and of the /nix it may share with other
-# projects' yards: image versions and projects' profiles, and when a yard last
-# used them (`yard clean` deletes those unused for 30 days).
+# Show the state of this yard, and of the /nix it shares with other yards.
+#
+# Image versions and projects' profiles, and when a yard last used them (`yard
+# clean` deletes those unused for 30 days).
 def "main status" [] {
   let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
   let flake = (project-dir) | path join 'flake.nix'
@@ -176,7 +178,7 @@ def profile-status [name: string]: nothing -> record {
   }
 }
 
-# Run the SSH server in the foreground.
+# Run the SSH server in the foreground: the image's default command.
 #
 # By its absolute path: sshd re-executes itself for each connection, and
 # refuses to start without one.
@@ -241,7 +243,7 @@ def "main update user" [] {
 
 # Link the project's profiles, project and user, into profile_links_dir. The
 # profiles needn't exist yet.
-def "main link" [] {
+def link-profiles [] {
   for name in [project user] {
     ln -sfn (profile-dir $name) ($profile_links_dir | path join $name)
   }
@@ -250,7 +252,7 @@ def "main link" [] {
 # Mark this yard's image version and project as used, for `yard clean`, which
 # deletes those no yard has used for a while: make the version's root anew, so
 # its time is now, and touch the project's profiles directory.
-def "main mark-used" [] {
+def mark-used [] {
   mkdir $version_roots_dir
   ln -sfn (image-store-path) ($version_roots_dir | path join (image-version))
   mkdir (project-profiles-dir)
