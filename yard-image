@@ -35,9 +35,31 @@ export const profile_links_dir = $yard_dir | path join 'profiles'
 # image package. The base layout links into /yard/image. Nothing about a
 # project: that's named when the container starts (see `yard init`).
 def "main provision" [] {
+  # root, dev and their groups, first, so what follows can name them, and
+  # where to look them up. dev's shell is Nu from the image package. `*`
+  # matches no password, and unlike `!` sshd doesn't take it as a locked
+  # account, which would refuse key logins.
+  install -d /etc
+  $"
+  root:x:0:0:root:/root:/bin/sh
+  dev:*:1000:1000:dev:($home_dir):($image_link)/bin/nu
+  nobody:x:65534:65534:nobody:/nonexistent:($image_link)/bin/false
+  " | str dedent | save --force /etc/passwd
+  '
+  root:x:0:
+  dev:x:1000:
+  nogroup:x:65534:
+  ' | str dedent | save --force /etc/group
+  '
+  passwd: files
+  group: files
+  shadow: files
+  hosts: files dns
+  ' | str dedent | save --force /etc/nsswitch.conf
+
   # The build copies /nix and /yard/nix into / owned by dev, which gives /
-  # and /yard to dev too. Numeric, as root doesn't exist yet.
-  chown 0:0 '/' $yard_dir
+  # and /yard to dev too.
+  chown root:root '/' $yard_dir
   install -d -m 1777 /tmp /var/tmp
   install -d -m 700 /root
   install -d /bin /usr/bin /etc/nix /etc/ssl/certs
@@ -63,26 +85,6 @@ def "main provision" [] {
   ]
   | each {|it| ln -sfn ($image_link | path join $it.target) $it.link }
   | ignore
-
-  # root, dev and their groups. dev's shell is Nu from the image package. `*`
-  # matches no password, and unlike `!` sshd doesn't take it as a locked
-  # account, which would refuse key logins.
-  $"
-  root:x:0:0:root:/root:/bin/sh
-  dev:*:1000:1000:dev:($home_dir):($image_link)/bin/nu
-  nobody:x:65534:65534:nobody:/nonexistent:($image_link)/bin/false
-  " | str dedent | save --force /etc/passwd
-  '
-  root:x:0:
-  dev:x:1000:
-  nogroup:x:65534:
-  ' | str dedent | save --force /etc/group
-  '
-  passwd: files
-  group: files
-  shadow: files
-  hosts: files dns
-  ' | str dedent | save --force /etc/nsswitch.conf
 
   # install sets the owner only on the directories it's given, so all. The
   # profile links are made at every container start, as dev.
