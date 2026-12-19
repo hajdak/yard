@@ -6,18 +6,11 @@
 # A vendor autoload file: Nu loads it at startup, after the user's config. So
 # it only adds: the variables that aren't set, and the PATH entries that are
 # missing, in front, keeping the order of those that are there.
-
-if ('/etc/environment' | path exists) {
+do --env {
   let yard_env = open --raw /etc/environment | from dotenv
-  load-env (
-    $yard_env
-    | reject --optional PATH
-    | transpose name value
-    | where name not-in ($env | columns)
-    | reduce --fold {} {|it, acc| $acc | insert $it.name $it.value }
-  )
+  load-env ($yard_env | reject --optional ...($env | columns))
   let path = $env.PATH | split row (char esep)
-  $env.PATH = $yard_env.PATH? | default '' | split row (char esep)
-  | where $it != '' and $it not-in $path
+  $env.PATH = $yard_env.PATH? | default '' | split row (char esep) | compact --empty
+  | where $it not-in $path
   | append $path
 }
