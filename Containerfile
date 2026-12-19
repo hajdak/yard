@@ -12,32 +12,31 @@ COPY .yard/flake.nix .yard/flake.lock /out/yard/
 # Nix, statically linked, into /yard/bin: one file, outside /nix. Only from
 # the binary cache (--max-jobs 0): Hydra builds nixStatic, but a nixpkgs
 # revision it failed for would build it here, with a whole musl toolchain.
-RUN nix=$(nix build --max-jobs 0 --no-update-lock-file --no-link --print-out-paths 'path:/out/yard#nix^out') \
-    || { echo 'nixStatic is not in the binary cache for this nixpkgs: wait for the next nixos-unstable, or pin .yard/flake.lock back.' >&2; exit 1; } \
+RUN nix=$(nix build --max-jobs 0 --no-update-lock-file --no-link \
+        --print-out-paths 'path:/out/yard#nix^out') \
+    || { echo 'No nixStatic. If the error above says it would have to be built, it is not in the binary cache for this nixpkgs: wait for the next nixos-unstable, or pin .yard/flake.lock back.' >&2; exit 1; } \
     && mkdir -p /out/yard/bin \
     && cp -L "$nix/bin/nix" /out/yard/bin/ \
     && cp -P "$nix"/bin/nix-* /out/yard/bin/
 
 # The image package's closure, copied by that Nix into a separate store, so
-# what building it needed stays in this stage. Its store path is the image's
-# version, named by its hash: a root for it in /nix/var/nix/gcroots/yard keeps
-# it in a /nix every project's yard shares, next to other images' versions,
-# and /yard/image links the image to it.
+# what building it needed stays in this stage. /yard/image links to it: its
+# store path is the image's version. Its root in /nix/var/nix/gcroots/yard is
+# made at every start, by `yard init`.
 #
 # /yard/nix is the same store again, as hardlinks, so it takes no space: the
 # source the entrypoint copies the image package from into a /nix volume,
 # which hides the image's own /nix.
-RUN image=$(nix build --no-update-lock-file --no-link --print-out-paths path:/out/yard#image) \
+RUN image=$(nix build --no-update-lock-file --no-link \
+        --print-out-paths path:/out/yard#image) \
     && /out/yard/bin/nix copy --no-check-sigs --to /out/root "$image" \
-    && version=$(basename "$image" | cut -c1-32) \
-    && mkdir -p /out/root/nix/var/nix/gcroots/yard /out/root/yard \
-    && ln -s "$image" "/out/root/nix/var/nix/gcroots/yard/$version" \
+    && mkdir -p /out/root/yard \
     && cp -al /out/root/nix /out/root/yard/nix \
     && ln -s "$image" /out/yard/image
 
 # The yard image, the same for every project, on an empty one: everything in
-# it comes from the image package, /yard/image. The project is named when the container
-# starts, by its environment (see `yard init`): YARD_PROJECT_NAME,
+# it comes from the image package, /yard/image. The project is named when the
+# container starts, by its environment (see `yard init`): YARD_PROJECT_NAME,
 # YARD_PROJECT_REPO and YARD_DOTFILES_REPO.
 FROM scratch AS image
 

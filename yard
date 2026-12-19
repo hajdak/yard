@@ -15,7 +15,8 @@ def main [] {
   help main
 }
 
-# Container entrypoint: configure home, then run the container command.
+# Container entrypoint: set the container up (`yard init`), then run its
+# command.
 #
 # Run by `nix shell` (see .yard/Containerfile), which puts the image package
 # in front of PATH: remove it, so the profiles come first again, and /yard/image
@@ -57,17 +58,10 @@ def "main init" [] {
 
   install -d -m 700 $ssh_config_dir
 
-  # Allow SSH logging into container.
-  ln -sf ...[
-    ($share_dir | path join 'ssh/id_ed25519.pub')
-    ($ssh_config_dir | path join 'authorized_keys')
-  ]
-
-  # Allow SSH logging out of container.
-  ln -sf ...[
-    ($share_dir | path join 'ssh/id_ed25519_yard')
-    ($ssh_config_dir | path join 'id_ed25519')
-  ]
+  # SSH into the container with the host's key, and out of it with its own
+  # (both optional, from ~/share/ssh: see README.md).
+  link-key ($share_dir | path join 'ssh/id_ed25519.pub') ($ssh_config_dir | path join 'authorized_keys')
+  link-key ($share_dir | path join 'ssh/id_ed25519_yard') ($ssh_config_dir | path join 'id_ed25519')
 
   # Keep the SSH server identity in the home volume.
   if not ($host_key | path exists) {
@@ -98,6 +92,16 @@ def "main init" [] {
   Subsystem sftp internal-sftp
   SetEnv ($session_env | items {|name, value| $'"($name)=($value)"' } | str join ' ')
   ' | str dedent | save --force $sshd_config
+}
+
+# Link an SSH key from ~/share into ~/.ssh, unless a file of the user's own is
+# there, which a link would replace for good: ~/.ssh is in the home volume.
+def link-key [source: string, link: string] {
+  if ($link | path type) == 'file' {
+    print --stderr $'Keeping ($link): not linking it to ($source).'
+  } else {
+    ln -sfn $source $link
+  }
 }
 
 # Show the state of this yard, and of the /nix it may share with other
@@ -141,7 +145,8 @@ def profile-status [name: string]: nothing -> record {
 
 # Run the SSH server in the foreground.
 #
-# sshd from PATH, by its absolute path, without which it doesn't start.
+# By its absolute path: sshd re-executes itself for each connection, and
+# refuses to start without one.
 def "main sshd" [] {
   exec (which sshd | get 0.path) -D -e -f $sshd_config
 }
@@ -150,7 +155,7 @@ def "main sshd" [] {
 #
 # Dotfiles repo in home dir and project repo in work dir, each followed by
 # installing the profile from its flake: user from the dotfiles, project from
-# the project. Old generations are collected at the next start.
+# the project.
 def "main setup" [] {
   if (
     ($env.YARD_DOTFILES_REPO? | is-not-empty)

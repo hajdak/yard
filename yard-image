@@ -132,16 +132,18 @@ def "main provision" [] {
   # writes it at every start, as dev, so it's dev's.
   install -o dev -g dev -m 644 /dev/null /etc/environment
 
+  # Single-quoted: no apostrophes in its comments.
   '
   # Nix runs single-user as dev, without a daemon: no build users, no sandbox.
   experimental-features = nix-command flakes
   build-users-group =
   sandbox = false
-  # Always /nix: if dev can not write it, Nix would fall back to a store in
+  # Always /nix: if dev cannot write it, Nix would fall back to a store in
   # home, and the entrypoint would copy the image package there at every start.
   store = local
-  # nix-collect-garbage links the default user profile, unused by yard, into
-  # home: at ~/.local/state/nix/profile instead of ~/.nix-profile.
+  # Per-user state of Nix, such as the default profile nix-collect-garbage
+  # makes (unused by yard), under ~/.local/state instead of in ~/.nix-profile
+  # and ~/.nix-defexpr.
   use-xdg-base-directories = true
   # Coding agents from numtide/llm-agents.nix. Priority 50 puts it after
   # cache.nixos.org (40), so it only serves what that cache lacks.
@@ -151,13 +153,11 @@ def "main provision" [] {
 }
 
 # Mark this yard's image version and project as used, for `yard clean`, which
-# deletes those no yard has used for a while: make the version's root, or
-# update its time, and the project's profiles directory's.
+# deletes those no yard has used for a while: make the version's root anew, so
+# its time is now, and touch the project's profiles directory.
 export def "main mark-used" [] {
-  let root = $version_roots_dir | path join (image-version)
   mkdir $version_roots_dir
-  ln -sfn (image-store-path) $root
-  touch --no-deref $root
+  ln -sfn (image-store-path) ($version_roots_dir | path join (image-version))
   mkdir (project-profiles-dir)
   touch (project-profiles-dir)
 }
@@ -184,7 +184,8 @@ export def "main install project" [] {
 export def "main install user" [] {
   if ($user_flake | path join 'flake.nix' | path exists) {
     install-profile (profile-dir user) $'($user_flake)#user'
-  } else {
+  } else if $env.CI? != 'true' {
+    # CI has no dotfiles, so no user profile, and nothing to report.
     print --stderr $'No ($user_flake), so no user profile: run `yard setup`.'
   }
 }
@@ -226,7 +227,7 @@ export def "main clean" [
   if $all {
     nix-collect-garbage --delete-old
   } else {
-    nix-collect-garbage --delete-older-than 30d
+    nix-collect-garbage --delete-older-than $'($keep_unused / 1day | into int)d'
   }
 }
 

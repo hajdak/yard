@@ -77,9 +77,9 @@ little extra space.
    Nix](#static-nix)), and copies the binary to `/yard/bin`. With it, it
    copies the closure of `.yard`'s `image` package into a separate store:
    what building it needed stays in that stage. It links `/yard/image` to the
-   package, adds a root for it to `/nix/var/nix/gcroots/yard`, named by its
-   version (see [Image versions](#image-versions)), and makes `/yard/nix`, the
-   same store again, as hardlinks.
+   package, whose store path is the image's version (see [Image
+   versions](#image-versions)), and makes `/yard/nix`, the same store again,
+   as hardlinks.
 2. The image starts from `scratch` and copies in `/nix` and `/yard/nix`, in
    one layer, so they take the space of one, owned by `dev`; then `/yard`,
    with Nix, `.yard/flake.nix` and `flake.lock` and the `yard` scripts.
