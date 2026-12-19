@@ -77,6 +77,8 @@ COPY --from=bootstrap /out/yard /yard
 # in exec form.
 COPY --chmod=755 yard-image /yard/bin/
 RUN ["yard-image", "provision"]
+# The container's environment for Nu sessions, from /etc/environment.
+COPY yard.nu /usr/share/nushell/vendor/autoload/
 USER dev
 WORKDIR /home/dev
 

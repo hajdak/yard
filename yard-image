@@ -29,10 +29,6 @@ export const image_link = $yard_dir | path join 'image'
 # shares, and outside home, a volume.
 export const profile_links_dir = $yard_dir | path join 'profiles'
 
-# The container's environment for Nu sessions, in a vendor autoload directory,
-# which Nu loads from at startup, after the user's config.
-export const nu_env_file = '/usr/share/nushell/vendor/autoload/yard.nu'
-
 # Provision the image: the base layout, dev, /etc/nix/nix.conf.
 #
 # Runs as root, on an empty image with only /nix and /yard, with Nu from the
@@ -93,12 +89,9 @@ def "main provision" [] {
   # profile links are made at every container start, as dev.
   install -d -o dev -g dev $home_dir $work_dir $profile_links_dir
 
-  # The container's environment, for what doesn't inherit it, in
-  # /etc/environment and for Nu: `yard entrypoint` writes them at every start,
-  # as dev, so they're dev's.
+  # The container's environment, for what doesn't inherit it: `yard entrypoint`
+  # writes it at every start, as dev, so it's dev's.
   install -o dev -g dev -m 644 /dev/null /etc/environment
-  install -d ($nu_env_file | path dirname)
-  install -o dev -g dev -m 644 /dev/null $nu_env_file
 
   # Single-quoted: no apostrophes in its comments.
   '

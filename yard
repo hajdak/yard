@@ -104,37 +104,15 @@ def init [] {
   }
 
   # The container's environment, for what doesn't inherit it: sshd passes it
-  # to SSH sessions with SetEnv, and tools that read /etc/environment, such
-  # as Rex for SSH remotes, see only that and PATH. Nu keeps PATH as a list:
-  # joined, as other programs expect it.
+  # to SSH sessions with SetEnv, Nu sessions read /etc/environment (see
+  # yard.nu), and so do tools such as Rex for SSH remotes, which see only that
+  # and PATH. Nu keeps PATH as a list: joined, as other programs expect it.
   let session_env = $env
   | (select --optional YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO
       CONTAINER_HOST PATH NIX_CACHE_HOME NIX_LD NIX_LD_LIBRARY_PATH SSL_CERT_FILE)
   | compact
   | update PATH { str join (char esep) }
   $session_env | to dotenv | save --force /etc/environment
-
-  # The same for Nu sessions that get neither, such as one with a cleared
-  # environment. Nu loads the file after the user's config, so it only adds:
-  # the variables that aren't set, and the PATH entries that are missing, in
-  # front, keeping the order of those that are there.
-  r#'
-  # The container's environment, as in /etc/environment and sshd's SetEnv.
-  # Written by `yard entrypoint` at every start.
-  load-env (
-    YARD_ENV
-    | transpose name value
-    | where name not-in ($env | columns)
-    | reduce --fold {} {|it, acc| $acc | insert $it.name $it.value }
-  )
-  let path = $env.PATH | split row (char esep)
-  $env.PATH = YARD_PATH | where $it not-in $path | append $path
-  '#
-  | str dedent
-  | str replace YARD_ENV ($session_env | reject PATH | to nuon)
-  | str replace YARD_PATH ($env.PATH | to nuon)
-  | $'($in)(char newline)'
-  | save --force $nu_env_file
 
   $'
   Port ($sshd_port)

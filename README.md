@@ -39,8 +39,8 @@ status](#yard-status)):
 Only what other programs look for at standard paths is outside it: `/etc`
 (`passwd`, `group`, `nsswitch.conf`, `nix/nix.conf`, `environment`, CA
 certificates, `services`, `protocols`), `/bin/sh`, `/usr/bin/env`, the
-loader and Nu's `/usr/share/nushell/vendor/autoload/yard.nu`, all generated,
-most of them links into `/yard/image`.
+loader, all generated, most of them links into `/yard/image`, and Nu's
+`/usr/share/nushell/vendor/autoload/yard.nu`.
 
 ## Tools: Nix, the image package and two Nix profiles
 
@@ -106,8 +106,8 @@ the project as used (for `yard clean`), installs the profiles, and writes
 `/etc/environment` with the container's environment (`PATH`, the `YARD_*`
 variables and the like), for what doesn't inherit it. Tools such as Rex read
 it for SSH remotes, and `yard entrypoint` also passes it to SSH sessions with
-sshd's `SetEnv`, and to Nu sessions with
-`/usr/share/nushell/vendor/autoload/yard.nu`, which Nu loads after the user's
+sshd's `SetEnv`. Nu sessions read it too, with `yard.nu`, which the image
+has in `/usr/share/nushell/vendor/autoload`, so Nu loads it after the user's
 config: it only adds the variables that aren't set and the `PATH` entries
 that are missing, so a session with a cleared environment gets them too.
 
