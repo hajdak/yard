@@ -18,8 +18,9 @@ export const work_dir = $home_dir | path join 'work'
 # Everything yard adds to the image, in one place to look at.
 export const yard_dir = '/yard'
 
-# The image package, everything the image is made of, Nix and Nu included: a
-# link to its store path. Its hash is the image's version.
+# The image package, everything the image is made of, Nu included, but Nix,
+# which is in /yard/bin: a link to its store path. Its hash is the image's
+# version.
 export const image_link = $yard_dir | path join 'image'
 
 # Links to the project's profiles, at the same path in every yard, so PATH
