@@ -239,7 +239,7 @@ def packages [profile: string]: nothing -> table {
     print --stderr $'No ($profile) profile yet: run `yard install ($profile)`.'
     return []
   }
-  ^nix-store --query --references ($link | path expand)
+  nix-store --query --references ($link | path expand)
   | lines
   | each { path basename | str substring 33.. | split-store-name }
   | group-by name version --to-table
