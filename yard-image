@@ -29,7 +29,9 @@ export const yard_dir = '/yard'
 export const image_link = $yard_dir | path join 'image'
 
 # A root for each image version in /nix, every project's yard sharing it:
-# links named by the version to the image package's store path.
+# links named by the version to the image package's store path. The
+# entrypoint copies the package into /nix (see .yard/Containerfile), and `yard
+# init` adds its root.
 export const version_roots_dir = '/nix/var/nix/gcroots/yard'
 
 export def image-version []: nothing -> string {
@@ -72,6 +74,9 @@ export def "main link" [] {
 # image package. The base layout links into /yard/image. Nothing about a
 # project: that's named when the container starts (see `yard init`).
 def "main provision" [] {
+  # The build copies /nix and /yard/nix into / owned by dev, which gives /
+  # and /yard to dev too. Numeric, as root doesn't exist yet.
+  chown 0:0 '/' $yard_dir
   install -d -m 1777 /tmp /var/tmp
   install -d -m 700 /root
   install -d /bin /usr/bin /etc/nix /etc/ssl/certs
@@ -132,6 +137,9 @@ def "main provision" [] {
   experimental-features = nix-command flakes
   build-users-group =
   sandbox = false
+  # Always /nix: if dev can not write it, Nix would fall back to a store in
+  # home, and the entrypoint would copy the image package there at every start.
+  store = local
   # nix-collect-garbage links the default user profile, unused by yard, into
   # home: at ~/.local/state/nix/profile instead of ~/.nix-profile.
   use-xdg-base-directories = true
@@ -142,34 +150,16 @@ def "main provision" [] {
   ' | str dedent | save --force /etc/nix/nix.conf
 }
 
-# Copy this image's version into the Nix store at target, mounted at
-# target/nix, while the image's own /nix stays visible: the image package and
-# its root.
-#
-# Run by compose before the yard starts (the seed service), so it doesn't
-# depend on Podman or Docker copying the image's /nix into an empty volume,
-# which they never do into a bind mount, such as CI's /nix from its cache.
-# Every image version has its own root, so this never changes what another
-# yard on the same /nix runs. Only what's missing is copied.
-export def "main seed" [target: string] {
-  nix copy --no-check-sigs --to $target (image-store-path)
-  mark-version-used ($target ++ $version_roots_dir)
-}
-
 # Mark this yard's image version and project as used, for `yard clean`, which
-# deletes those no yard has used for a while.
+# deletes those no yard has used for a while: make the version's root, or
+# update its time, and the project's profiles directory's.
 export def "main mark-used" [] {
-  mark-version-used $version_roots_dir
-  mkdir (project-profiles-dir)
-  touch (project-profiles-dir)
-}
-
-# Make the root for this image's version in roots_dir, or update its time.
-def mark-version-used [roots_dir: string] {
-  let root = $roots_dir | path join (image-version)
-  mkdir $roots_dir
+  let root = $version_roots_dir | path join (image-version)
+  mkdir $version_roots_dir
   ln -sfn (image-store-path) $root
   touch --no-deref $root
+  mkdir (project-profiles-dir)
+  touch (project-profiles-dir)
 }
 
 # Install the project's profiles: project and user.

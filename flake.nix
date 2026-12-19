@@ -1,8 +1,8 @@
 {
-  description = "Yard: the image profile, everything the image is made of, shared by every project's yard";
+  description = "Yard: everything the image is made of";
 
-  # The same in every project, as .yard is: every yard runs this image profile,
-  # from the one copy in the shared /nix (see README.md).
+  # The same in every project, as .yard is. The image package's store path is
+  # the image's version (see README.md).
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
@@ -41,16 +41,20 @@
           };
         in
         {
-          # Everything the image is made of, on top of an empty one: Nix to
-          # install the profiles, Nu for the yard scripts and the login shell,
-          # the tools of the container, and the base layout `yard-image
-          # provision` links into / (bash for /bin/sh, env for /usr/bin/env,
-          # CA certificates, nix-ld as the standard loader, so binaries built
-          # for other distributions run). SDKs are in the project profile.
+          # Nix, statically linked, so it runs from /yard/bin, outside /nix,
+          # which a volume hides: it copies the image package into that /nix
+          # at every start. Also the Nix the yard scripts use.
+          nix = pkgs.nixStatic;
+
+          # Everything else the image is made of, on top of an empty one: Nu
+          # for the yard scripts and the login shell, the tools of the
+          # container, and the base layout `yard-image provision` links into /
+          # (bash for /bin/sh, env for /usr/bin/env, CA certificates, nix-ld as
+          # the standard loader, so binaries built for other distributions
+          # run). SDKs are in the project profile.
           image = pkgs.buildEnv {
             name = "yard-image";
             paths = with pkgs; [
-              nix
               nushell
               cacert
               iana-etc # /etc/services and /etc/protocols

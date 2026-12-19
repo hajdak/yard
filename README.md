@@ -7,9 +7,10 @@ container's environment names the project when it starts.
 
 The image is built from scratch: everything in it comes from Nix flakes,
 including Nix, Nu, bash, git and sshd, and what the base layout links to
-(`/bin/sh`, `/usr/bin/env`, CA certificates, and a loader at the standard path,
-so binaries built for other Linux distributions run). `docker.io/nixos/nix` only provides a
-Nix to download with, and none of its store ends up in the image.
+(`/bin/sh`, `/usr/bin/env`, CA certificates, and a loader at the standard
+path, so binaries built for other Linux distributions run).
+`docker.io/nixos/nix` only provides a Nix to download with, and none of its
+store ends up in the image.
 
 Examples below use `<project>` for the project name (`name:` in the project's
 `compose.yaml`) and `<port>` for the SSH port the project's `compose.yaml`
@@ -23,10 +24,11 @@ status](#yard-status)):
 
 ```
 /yard/
-├── bin/                # the yard scripts: yard, yard-image
+├── bin/                # Nix, statically linked, and the yard scripts
 ├── flake.nix           # .yard/flake.nix, what the image package is built from
 ├── flake.lock
 ├── image    → /nix/store/<version>-yard-image
+├── nix/                # the image's /nix again, as hardlinks
 └── profiles/
     ├── project → /nix/var/nix/profiles/<project>/project
     └── user    → /nix/var/nix/profiles/<project>/user
@@ -37,13 +39,14 @@ Only what other programs look for at standard paths is outside it: `/etc`
 certificates, `services`, `protocols`), `/bin/sh`, `/usr/bin/env` and the
 loader, all generated, most of them links into `/yard/image`.
 
-## Tools: the image package and two Nix profiles
+## Tools: Nix, the image package and two Nix profiles
 
 Each comes from a package of the same name in a flake:
 
 | | Flake | Content |
 |---|---|---|
-| `image` | `.yard/flake.nix` | Everything the image is made of: Nix, Nu, CA certificates, [nix-ld](https://github.com/nix-community/nix-ld), and the container's tools: bash, coreutils, git, OpenSSH, curl, Podman and the like. Fixed by the image: `/yard/image` |
+| `nix` | `.yard/flake.nix` | Nix, statically linked (`nixStatic`): `/yard/bin/nix`, outside `/nix`, so it runs before anything is in a `/nix` volume |
+| `image` | `.yard/flake.nix` | Everything else the image is made of: Nu, CA certificates, [nix-ld](https://github.com/nix-community/nix-ld), and the container's tools: bash, coreutils, git, OpenSSH, curl, Podman and the like. Fixed by the image: `/yard/image` |
 | `project` | `flake.nix` | The project's SDKs, such as Rust, the JDK with Maven, and Bun |
 | `user` | `~/.config/yard/flake.nix`, in the dotfiles | Coding agents (from [llm-agents.nix](https://github.com/numtide/llm-agents.nix)) and tools used interactively, such as Yazi and ripgrep |
 
@@ -69,14 +72,17 @@ little extra space.
 
 ### How the image is built
 
-1. The `bootstrap` stage, on `docker.io/nixos/nix`, builds `.yard`'s `image`
-   package and copies its closure into a separate store, `/out/nix`: what
-   building it needed stays in that stage. It links `/yard/image` to the
-   package, and adds a root for it to `/nix/var/nix/gcroots/yard`, named by
-   its version (see [Image versions](#image-versions)).
-2. The image starts from `scratch` and copies in that store, owned by `dev`,
-   and `/yard`, with `.yard/flake.nix` and `flake.lock` and the `yard`
-   scripts.
+1. The `bootstrap` stage, on `docker.io/nixos/nix`, gets `.yard`'s `nix`
+   package from the binary cache only, never building it (see [Static
+   Nix](#static-nix)), and copies the binary to `/yard/bin`. With it, it
+   copies the closure of `.yard`'s `image` package into a separate store:
+   what building it needed stays in that stage. It links `/yard/image` to the
+   package, adds a root for it to `/nix/var/nix/gcroots/yard`, named by its
+   version (see [Image versions](#image-versions)), and makes `/yard/nix`, the
+   same store again, as hardlinks.
+2. The image starts from `scratch` and copies in `/nix` and `/yard/nix`, in
+   one layer, so they take the space of one, owned by `dev`; then `/yard`,
+   with Nix, `.yard/flake.nix` and `flake.lock` and the `yard` scripts.
 3. `yard-image provision` runs as root with Nu from `/yard/image`, in exec
    form, as there is no shell before it. It links the base layout into
    `/yard/image` (`/bin/sh`, `/usr/bin/env`, the loader, `/etc/ssl/certs`,
@@ -86,7 +92,9 @@ little extra space.
    `/etc/environment` and `/yard/profiles` owned by `dev`, for `yard init` to
    fill at every start. Nothing in the image depends on a project.
 
-At every start, `yard init`, run by the entrypoint, sets the container up for
+At every start, the entrypoint, `nix shell /yard/image --command yard
+entrypoint`, copies what `/nix` lacks of the image package (see [Image
+versions](#image-versions)). Then `yard init` sets the container up for
 its project, from its environment: `YARD_PROJECT_NAME` and `YARD_PROJECT_REPO`
 (required; without them the container doesn't start), and
 `YARD_DOTFILES_REPO`, which the project's `compose.yaml` sets. It creates
@@ -104,9 +112,14 @@ shell.
 `clean`, and `.yard/yard` what only the container runs, such as `update`. The
 image copies `.yard/yard` last, so changing it rebuilds only that layer.
 
-`PATH` has the profiles, `user`, then `project`, then `/yard/image`, then
-`/yard/bin`, then `/usr/bin` and `/bin`, with only the links into
-`/yard/image`. `/bin/sh` is bash from `/yard/image`.
+`PATH` has the profiles, `project`, then `user`, then `~/.local/bin`, then
+`/yard/image`, then `/yard/bin`, with Nix, then `/usr/bin` and `/bin`, with
+only the links into `/yard/image`. `/bin/sh` is bash from `/yard/image`.
+`project` comes first, so its pinned SDKs win over the same tools in `user`,
+which CI doesn't install: a tool that works locally is the one CI gets.
+`~/.local/bin`, where tools installed outside Nix go (`npm -g`, `pip
+--user`, self-updating agents), comes after both profiles, so it can't hide
+their tools; it still comes before the image's.
 
 `/yard/flake.nix` and `flake.lock` are what the image package was built from,
 as `/etc/nixos` is for NixOS. Like the rest of the image they're fixed by the
@@ -125,8 +138,8 @@ Where the profiles come from:
 
 | | `image` | `project` | `user` |
 |---|---|---|---|
-| Development | copied into the shared `/nix` volume by the `seed` service, if it isn't there; updated by rebuilding the image | at container start, into the shared `/nix` volume, once the project is cloned; an install failure leaves the profiles as they were | at container start, into the shared `/nix` volume, once the dotfiles are cloned |
-| CI (`CI=true`) | copied into CI's cached `/nix` by the `seed` service, if it isn't there | at container start, into CI's cached `/nix`; an install failure fails the run | not installed: there are no dotfiles |
+| Development | copied into the shared `/nix` volume at container start, if it isn't there; updated by rebuilding the image | at container start, into the shared `/nix` volume, once the project is cloned; an install failure leaves the profiles as they were | at container start, into the shared `/nix` volume, once the dotfiles are cloned |
+| CI (`CI=true`) | copied into CI's cached `/nix` at container start, if it isn't there | at container start, into CI's cached `/nix`; an install failure fails the run | not installed: there are no dotfiles |
 
 Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
 `/nix`.
@@ -180,25 +193,37 @@ Garbage collection is shared too, so it's left to `yard clean`, run by hand:
 ### Image versions
 
 Nix-built programs run only from `/nix/store`, and the `/nix` volume hides the
-image's own `/nix`. So the image package, with the Nix and Nu a yard needs
-before it can install anything and what the base layout links to, must be in
-the shared `/nix` too. The `seed` service in `compose.yaml` puts it there:
-before the yard starts, it runs `yard-image seed` from the same image, with
-the volume mounted at `/target/nix`, so the image's own `/nix` stays visible,
-and copies in what's missing of the package.
+image's own `/nix`. So the image package, with Nu and what the base layout
+links to, must be in the shared `/nix` too. The entrypoint puts it there: Nix
+from `/yard/bin`, which needs nothing from `/nix`, runs `nix shell
+/yard/image` with `/yard/nix` as its only substituter, which copies in what
+`/nix` lacks of the package, and then runs `yard entrypoint`. `/yard/nix` is
+the image's `/nix` again, under a path no volume hides, as hardlinks, so it
+takes no space. Without a volume, or with one that has the package, nothing
+is copied; that takes a moment. This works with any `/nix`: a named volume, a
+bind mount such as CI's, or none.
 
 The package's store path is the image's version: its hash, such as
 `b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever anything in
 `.yard/flake.nix` or `flake.lock` does, and stays the same otherwise, so two
 images built from the same `.yard` have the same version and share it. Each
 version has its own root in `/nix/var/nix/gcroots/yard`, named by it, which
-keeps it from `yard clean` until no yard has used it for 30 days. `seed` and
-every start set the root's time, so its time says when a yard last used it.
+keeps it from `yard clean` until no yard has used it for 30 days. Every start
+sets the root's time, so its time says when a yard last used it.
 
 So yards from different images run on one `/nix` side by side, each with its
 own Nix, Nu, tools and `/bin/sh`, and an image never changes what another
 yard runs. Nix's store database is shared, so the versions' Nix must agree on
 its format, as any Nix releases close to each other do.
+
+### Static Nix
+
+Nix in `/yard/bin` is nixpkgs' `nixStatic`, from the same nixpkgs as the rest.
+Hydra builds and caches it, but it's not among the jobs a channel waits for:
+a nixpkgs revision it failed for has none in the cache. The build gets it from
+the cache only (`--max-jobs 0`), so it fails then, with a message, instead of
+building it with a musl toolchain for an hour or more. Wait for the next
+`nixos-unstable`, or pin `.yard/flake.lock` back.
 
 To update the image's tools:
 
@@ -287,9 +312,9 @@ passes `CI` into the container (`true` on CI systems such as GitHub Actions),
 so a failed install fails the run instead of leaving an older profile from the
 cached `/nix`, and tools in the container see they run in CI. It replaces
 the host mounts and both volumes with the checked-out sources and `/nix` from
-the directory `YARD_NIX_DIR`, and the `seed` service's volume with the same
-directory, so the image's version is copied into the cached `/nix` if it
-isn't there yet. Only what's missing is copied.
+the directory `YARD_NIX_DIR`. The image's version is copied into it at
+start, if it isn't there yet, as into any `/nix`. Only what's missing is
+copied.
 
 `.github/workflows/ci.yaml`:
 

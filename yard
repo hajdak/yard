@@ -16,7 +16,12 @@ def main [] {
 }
 
 # Container entrypoint: configure home, then run the container command.
+#
+# Run by `nix shell` (see .yard/Containerfile), which puts the image package
+# in front of PATH: remove it, so the profiles come first again, and /yard/image
+# stands for it.
 def --wrapped "main entrypoint" [...command: string] {
+  $env.PATH = $env.PATH | where {|dir| not ($dir | str starts-with '/nix/store/') }
   main init
   exec ...$command
 }
@@ -72,11 +77,13 @@ def "main init" [] {
 
   # The container's environment, for what doesn't inherit it: sshd passes it
   # to SSH sessions with SetEnv, and tools that read /etc/environment, such
-  # as Rex for SSH remotes, see only that and PATH.
+  # as Rex for SSH remotes, see only that and PATH. Nu keeps PATH as a list:
+  # joined, as other programs expect it.
   let session_env = $env
   | (select --optional YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO
       CONTAINER_HOST PATH NIX_CACHE_HOME NIX_LD NIX_LD_LIBRARY_PATH SSL_CERT_FILE)
   | compact
+  | update PATH { str join (char esep) }
   $session_env | to dotenv | save --force /etc/environment
 
   $'
