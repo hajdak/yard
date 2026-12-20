@@ -38,10 +38,10 @@ status](#yard-status)):
 ```
 
 Only what other programs look for at standard paths is outside it: `/etc`
-(`passwd`, `group`, `nsswitch.conf`, `nix/nix.conf`, `environment`, CA
-certificates, `services`, `protocols`), `/bin/sh`, `/usr/bin/env`, the
-loader, all generated, most of them links into `/yard/image`, and Nu's
-`/usr/share/nushell/vendor/autoload/yard.nu`.
+(`passwd`, `group`, `nsswitch.conf`, `os-release`, `nix/nix.conf`,
+`environment`, CA certificates, `services`, `protocols`), `/bin/sh`,
+`/usr/bin/env`, `/usr/share/zoneinfo`, the loader, all generated, most of them
+links into `/yard/image`, and Nu's `/usr/share/nushell/vendor/autoload/yard.nu`.
 
 ## Tools: Nix, the image package and two Nix profiles
 
@@ -50,7 +50,7 @@ Each comes from a package of the same name in a flake:
 | | Flake | Content |
 |---|---|---|
 | `nix` | `flake.nix` (yard) | Nix, statically linked (`nixStatic`): `/yard/bin/nix`, outside `/nix`, so it runs before anything is in a `/nix` volume |
-| `image` | `flake.nix` (yard) | Everything else the image is made of: Nu, CA certificates, [nix-ld](https://github.com/nix-community/nix-ld), and the container's tools: bash, coreutils, git, OpenSSH, curl, Podman and the like. Fixed by the image: `/yard/image` |
+| `image` | `flake.nix` (yard) | Everything else the image is made of: Nu, CA certificates, [nix-ld](https://github.com/nix-community/nix-ld), and the container's tools: bash, coreutils, git, OpenSSH, curl and the like. Fixed by the image: `/yard/image` |
 | `project` | `flake.nix` (project) | The project's SDKs, such as Rust, the JDK with Maven, and Bun |
 | `user` | `~/.config/yard/flake.nix`, in the dotfiles | Coding agents (from [llm-agents.nix](https://github.com/numtide/llm-agents.nix)) and tools used interactively, such as Yazi and ripgrep |
 
@@ -90,9 +90,10 @@ little extra space.
 3. `yard-image provision` runs as root with Nu from `/yard/image`, in exec
    form, as there is no shell before it. It links the base layout into
    `/yard/image` (`/bin/sh`, `/usr/bin/env`, the loader, `/etc/ssl/certs`,
-   `/etc/services`, `/etc/protocols`), creates `/tmp`, `/root` and `dev`'s
-   directories, and writes `/etc/passwd`, `/etc/group` with `dev`,
-   `/etc/nsswitch.conf` and `/etc/nix/nix.conf`. It creates
+   `/etc/services`, `/etc/protocols`, `/usr/share/zoneinfo`), creates `/tmp`,
+   `/root` and `dev`'s directories, and writes `/etc/passwd`, `/etc/group` with `dev`,
+   `/etc/nsswitch.conf`, `/etc/os-release` (with the image's version as
+   `BUILD_ID`) and `/etc/nix/nix.conf`. It creates
    `/etc/environment` and `/yard/profiles` owned by `dev`, for `yard entrypoint` to
    fill at every start. Nothing in the image depends on a project.
 
@@ -138,7 +139,7 @@ A binary downloaded outside Nix, such as a native npm module or an editor
 server, runs with nix-ld, linked as the standard loader
 (`/lib/ld-linux-aarch64.so.1` or `/lib64/ld-linux-x86-64.so.2`): it loads
 glibc and the libraries in `/yard/image/share/nix-ld/lib`
-(`NIX_LD`, `NIX_LD_LIBRARY_PATH`), libstdc++ and zlib. One that needs a library
+(`NIX_LD`, `NIX_LD_LIBRARY_PATH`), libstdc++, zlib and OpenSSL. One that needs a library
 that isn't there reports it as "cannot open shared object file"; add its
 package to `nixLdLibraries` in `flake.nix`.
 
@@ -431,6 +432,10 @@ rest in files at its root:
   [worktree environments](#worktree-environments): one list for both. The
   tools every yard needs, sshd included, are in the image.
 - `.envrc`: `use flake`, the dev shell for direnv.
+- For a project that runs containers, such as Testcontainers or a database
+  from a compose file, on the host's Podman: `podman` and `docker-compose`
+  (for `podman compose`) in its flake, the host's Podman socket mounted by its
+  `compose.yaml`, and `CONTAINER_HOST` pointing at it in its `environment`.
 - `compose.yaml`, `compose.ci.yaml` and `.devcontainer.json`: the image, the
   project name, repository URL and SSH port (each project needs its own port
   to run alongside others). `compose.yaml` names the project in the

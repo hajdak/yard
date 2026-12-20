@@ -21,7 +21,9 @@
 
           # Libraries for programs built outside Nix, which nix-ld loads them
           # with (NIX_LD_LIBRARY_PATH): libstdc++ for C++ binaries, such as
-          # native npm modules and editor servers. ld.so is glibc's loader
+          # native npm modules and editor servers, and OpenSSL, the library
+          # prebuilt binaries miss most often, already in the image for curl,
+          # OpenSSH and git. ld.so is glibc's loader
           # (NIX_LD). Laid out as NixOS's programs.nix-ld does.
           nixLdLibraries = pkgs.buildEnv {
             name = "yard-nix-ld-libraries";
@@ -30,6 +32,7 @@
               [
                 stdenv.cc.cc
                 zlib
+                openssl
               ]
             );
             pathsToLink = [ "/lib" ];
@@ -51,13 +54,15 @@
           # container, and the base layout `yard-image provision` links into /
           # (bash for /bin/sh, env for /usr/bin/env, CA certificates, nix-ld as
           # the standard loader, so binaries built for other distributions
-          # run). SDKs are in the project profile.
+          # run). SDKs, and Podman for a project that runs containers, are in
+          # the project profile.
           image = pkgs.buildEnv {
             name = "yard-image";
             paths = with pkgs; [
               nushell
               cacert
               iana-etc # /etc/services and /etc/protocols
+              tzdata # /usr/share/zoneinfo, for TZ; without TZ, UTC
               nix-ld
               nixLdLibraries
 
@@ -73,24 +78,27 @@
               less
               which
               # Terminal descriptions (TERMINFO_DIRS) for programs that draw on
-              # the screen, such as less and top: ncurses' own, and those of
-              # terminals ncurses lacks.
+              # the screen, such as less and top: ncurses' own, and Ghostty's
+              # (xterm-ghostty), which ncurses may lack. Only its terminfo
+              # output, not the application.
               ncurses
               ghostty.terminfo
-              kitty.terminfo
               gawk # awk, which many scripts and installers assume
               procps # ps, kill, top, free
               curl
               unzip
               gitMinimal # Without Perl, Python, docs and send-email/svn/p4
               openssh
-              podman
-              docker-compose
 
               # Each worktree's environment, with yard's configuration in
               # /yard/direnv (see README.md).
               direnv
-              nix-direnv
+              # nix-direnv uses the Nix on PATH, /yard/bin/nix. Its fallback,
+              # for when there's none, runs the same one, instead of nixpkgs'
+              # own Nix, which would add about 94 MB to the image.
+              (nix-direnv.override {
+                nix = writeShellScriptBin "nix" ''exec /yard/bin/nix "$@"'';
+              })
             ];
           };
         }

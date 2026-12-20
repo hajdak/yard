@@ -61,7 +61,7 @@ def "main provision" [] {
   chown root:root '/' $yard_dir
   install -d -m 1777 /tmp /var/tmp
   install -d -m 700 /root
-  install -d /bin /usr/bin /etc/nix /etc/ssl/certs
+  install -d /bin /usr/bin /usr/lib /usr/share /etc/nix /etc/ssl/certs
 
   # The standard loader, so binaries built for other distributions run: nix-ld
   # runs them with NIX_LD and NIX_LD_LIBRARY_PATH.
@@ -81,9 +81,24 @@ def "main provision" [] {
     [/etc/ssl/certs/ca-bundle.crt etc/ssl/certs/ca-bundle.crt]
     [/etc/services etc/services]
     [/etc/protocols etc/protocols]
+    [/usr/share/zoneinfo share/zoneinfo]
   ]
   | each {|it| ln -sfn ($image_link | path join $it.target) $it.link }
   | ignore
+
+  # What the OS is, for programs that ask: not NixOS nor like any distribution,
+  # whose tools a yard doesn't have. BUILD_ID is the image's version, its
+  # package's hash: not VERSION_ID, which is compared as a version number.
+  let build_id = ls --long --directory $image_link | get 0.target
+  | path basename | str substring 0..31
+  $'
+  NAME=Yard
+  ID=yard
+  PRETTY_NAME="Yard"
+  HOME_URL="https://github.com/hajdak/yard"
+  BUILD_ID=($build_id)
+  ' | str dedent | save --force /etc/os-release
+  ln -sfn /etc/os-release /usr/lib/os-release
 
   # install sets the owner only on the directories it's given, so all. The
   # profile links are made at every container start, as dev.

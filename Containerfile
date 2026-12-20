@@ -40,7 +40,6 @@ RUN image=$(nix build --no-update-lock-file --no-link \
 # YARD_PROJECT_REPO and YARD_DOTFILES_REPO.
 FROM scratch AS image
 
-ENV CONTAINER_HOST=unix:///run/podman/podman.sock
 # Nix's cache (evaluation results, cache lookups, downloaded flake sources) is
 # kept with the store it refers to, in the /nix volume, not in the home one.
 ENV NIX_CACHE_HOME=/nix/cache
