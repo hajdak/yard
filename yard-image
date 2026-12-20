@@ -121,9 +121,8 @@ def "main provision" [] {
   # makes (unused by yard), under ~/.local/state instead of in ~/.nix-profile
   # and ~/.nix-defexpr.
   use-xdg-base-directories = true
-  # Coding agents from numtide/llm-agents.nix. Priority 50 puts it after
-  # cache.nixos.org (40), so it only serves what that cache lacks.
-  extra-substituters = https://cache.numtide.com?priority=50
-  extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g=
+  # Other caches, such as the one for coding agents, are set in
+  # ~/.config/nix/nix.conf, in the dotfiles, next to the user flake that needs
+  # them.
   ' | str dedent | save --force /etc/nix/nix.conf
 }

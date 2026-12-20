@@ -69,10 +69,12 @@ once for all projects, and the daily updates never touch a project's
 repository or image build. Each of the flake's inputs keeps its own nixpkgs:
 the agents use llm-agents.nix's, which that project builds, tests and caches
 them with, and the other tools `nixos-unstable`. The agents come from its
-binary cache (`cache.numtide.com`, configured in `/etc/nix/nix.conf`), the rest
-from `cache.nixos.org`. The store keeps once whatever the nixpkgs revisions,
-the one for `project` included, have in common, so close revisions cost
-little extra space.
+binary cache (`cache.numtide.com`), the rest from `cache.nixos.org`. That cache
+is set in `~/.config/nix/nix.conf`, also in the dotfiles: Nix reads it after
+`/etc/nix/nix.conf`, and as it runs as `dev` without a daemon, every setting
+in it applies. The store keeps once whatever the nixpkgs revisions, the one
+for `project` included, have in common, so close revisions cost little extra
+space.
 
 ### How the image is built
 
