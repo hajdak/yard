@@ -87,15 +87,19 @@ def "main provision" [] {
   | ignore
 
   # What the OS is, for programs that ask: not NixOS nor like any distribution,
-  # whose tools a yard doesn't have. BUILD_ID is the image's version, its
-  # package's hash: not VERSION_ID, which is compared as a version number.
+  # whose tools a yard doesn't have. VERSION_ID is the release's version
+  # (YARD_VERSION, from the release workflow), or dev for a local build.
+  # BUILD_ID is the image's version, its package's hash, which differs between
+  # architectures.
   let build_id = ls --long --directory $image_link | get 0.target
   | path basename | str substring 0..31
   $'
   NAME=Yard
   ID=yard
-  PRETTY_NAME="Yard"
+  PRETTY_NAME="Yard ($env.YARD_VERSION)"
   HOME_URL="https://github.com/hajdak/yard"
+  VERSION="($env.YARD_VERSION)"
+  VERSION_ID=($env.YARD_VERSION)
   BUILD_ID=($build_id)
   ' | str dedent | save --force /etc/os-release
   ln -sfn /etc/os-release /usr/lib/os-release

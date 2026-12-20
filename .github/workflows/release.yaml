@@ -1,10 +1,12 @@
-# Releases the yard image: a tag pushed to GitHub, such as v1.0.0, builds it
-# for both architectures and pushes it to ghcr.io/<owner>/yard:<tag>.
+# Releases the yard image: a version tag pushed to GitHub, such as v1.2.3,
+# builds it for both architectures and pushes it to ghcr.io/<owner>/yard as
+# 1.2.3, 1.2, 1 and latest (see README.md). A pre-release, such as
+# v1.3.0-rc.1, only as itself.
 name: Release
 
 on:
   push:
-    tags: ['*']
+    tags: ['v*.*.*']
 
 permissions:
   contents: read
@@ -31,12 +33,14 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       # OCI labels for the image's config, org.opencontainers.image.source
-      # among them, which links the package to this repository.
+      # among them, which links the package to this repository, and
+      # org.opencontainers.image.version, the tag without its v.
       - name: Image metadata
         id: meta
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
+          tags: type=semver,pattern={{version}}
 
       - uses: docker/login-action@v4
         with:
@@ -54,6 +58,8 @@ jobs:
           file: Containerfile
           platforms: ${{ matrix.platform }}
           labels: ${{ steps.meta.outputs.labels }}
+          # The version in /etc/os-release (VERSION_ID).
+          build-args: YARD_VERSION=${{ steps.meta.outputs.version }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=yard-${{ matrix.arch }}
           cache-to: type=gha,scope=yard-${{ matrix.arch }},mode=max
@@ -72,7 +78,9 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # One multi-architecture image, tagged as the Git tag.
+  # One multi-architecture image, tagged with the version and the floating
+  # tags that follow it: its minor and major releases, and latest. metadata-action
+  # leaves those out for a pre-release.
   merge:
     needs: build
     runs-on: ubuntu-26.04
@@ -88,7 +96,10 @@ jobs:
         uses: docker/metadata-action@v6
         with:
           images: ${{ env.IMAGE }}
-          tags: type=ref,event=tag
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
         env:
           # The same labels as annotations on the image index, which is what
           # ghcr.io reads for a multi-architecture image.
@@ -113,4 +124,6 @@ jobs:
           docker buildx imagetools create "${args[@]}" $(printf "$IMAGE@sha256:%s " *)
 
       - name: Inspect
-        run: docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME"
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}

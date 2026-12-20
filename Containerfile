@@ -80,8 +80,11 @@ COPY --from=bootstrap --chown=1000:1000 /out/root /
 COPY --from=bootstrap /out/yard /yard
 
 # The base layout, dev and the configuration, as root. No shell before it, so
-# in exec form.
+# in exec form. YARD_VERSION is the release's version, such as 1.2.3, which
+# the release workflow passes; dev for a local build. Declared here, so a new
+# version reruns only this and what follows, not the image package's layers.
 COPY --chmod=755 yard-image /yard/bin/
+ARG YARD_VERSION=dev
 RUN ["yard-image", "provision"]
 # The container's environment for Nu sessions, from /etc/environment.
 COPY yard.nu /usr/share/nushell/vendor/autoload/

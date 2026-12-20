@@ -151,6 +151,7 @@ def "main status" [] {
   let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
   let flake = (project-dir) | path join 'flake.nix'
   print ({
+    release: (open --raw /etc/os-release | from dotenv | get VERSION_ID)
     image: (image-version)
     nixpkgs: $'($nixpkgs.rev | str substring 0..11), ($nixpkgs.lastModified * 1_000_000_000 | into datetime | format date '%Y-%m-%d')'
     project: $env.YARD_PROJECT_NAME
