@@ -383,9 +383,13 @@ in your own build (see [Building the image](#building-the-image)).
 automatically. Run it by hand:
 
 ```nu
-yard clean        # what no yard has used for 30 days
-yard clean --all  # also every old generation
+yard clean            # what no yard has used for 30 days
+yard clean --days 7   # what no yard has used for 7 days
+yard clean --all      # also every old generation
 ```
+
+30 days is the default; `--days` sets another number of days for everything
+below.
 
 - It deletes the image versions and the projects' profiles that no yard has
   started with for 30 days, except its own. A yard that runs longer than that
@@ -502,7 +506,7 @@ it as CI does.
 | `yard list [image\|project\|user]` | Installed packages, with versions |
 | `yard list worktrees` | The worktrees' environments, with their packages |
 | `yard history [project\|user]` | What each install changed |
-| `yard clean [--all]` | Delete from `/nix` what no yard uses any more |
+| `yard clean [--days N] [--all]` | Delete from `/nix` what no yard has used for 30 days, or `N` |
 | `yard entrypoint`, `yard sshd` | Run by the image at start |
 
 `yard --help` and `yard <command> --help` show more.
