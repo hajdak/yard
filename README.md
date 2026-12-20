@@ -22,11 +22,11 @@ Highlights:
   from your dotfiles, the same in every project.
 - **Quick tool updates.** The project's and your tools are Nix profiles,
   installed at every start: updating them, the coding agents included, needs
-  no image rebuild.
+  no new image.
 - **One Nix store for all projects.** All yards on a machine share one `/nix`
   volume, so what two projects use is downloaded and stored once.
 - **Long-running.** Two volumes keep the home and the store across restarts
-  and image rebuilds.
+  and image upgrades.
 - **An environment per worktree.** Each checkout and worktree gets the tools
   its own `flake.lock` pins, with direnv, in shells, editors and agents.
 - **Same setup locally and on CI.** CI runs the same image, the same start and
@@ -43,43 +43,34 @@ publishes.
 
 ## Usage
 
-### Setting up the host
+### Before you start
 
-Once per machine.
+Once per machine:
 
-#### Isolated Podman machine
+1. **Podman,** with `podman compose`. On macOS and Windows, its default
+   machine mounts your home directory, which is all yard needs (for a machine
+   that can mount less, see [An isolated Podman
+   machine](#an-isolated-podman-machine)).
+2. **Your public SSH key in `~/share/ssh`,** where containers can read it:
 
-Create an isolated Podman machine (only the `~/share` directory can be mounted
-in containers) and make it the default:
+   ```sh
+   mkdir -p ~/share/ssh
+   cp ~/.ssh/id_ed25519.pub ~/share/ssh/id_ed25519.pub
+   ```
 
-```nu
-podman machine stop podman-machine-default
-podman machine init --volume "$HOME/share:$HOME/share" podman-machine-isolated
-podman machine start --update-connection podman-machine-isolated
-```
+   Copy it rather than link it: a link to `~/.ssh` points outside what a
+   Podman machine may mount. The container links it as its
+   `~/.ssh/authorized_keys`.
+3. **The shared Nix volume,** which every project's yard uses (a project's
+   start fails with "external volume not found" without it):
 
-Check whether the Podman socket location inside the Podman VM is correct (the
-user should be 501). If it's not, set the `PODMAN_SOCKET` environment variable
-to the correct location.
+   ```nu
+   podman volume create yard-nix
+   ```
 
-```nu
-podman machine ssh podman-machine-isolated 'id -u; ls -l "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"'
-```
-
-#### SSH keys
-
-Copy your public SSH key into `~/share` so the Podman VM can mount it. A symlink
-to `~/.ssh` points outside the VM's shared directory.
-
-```sh
-cp ~/.ssh/id_ed25519.pub ~/share/ssh/id_ed25519.pub
-```
-
-The container links it as its `~/.ssh/authorized_keys`.
-
-Optionally, give the container a key of its own for SSH out of it. With
-`ForwardAgent yes` (see [Connecting](#connecting)), git and ssh inside the
-container use the keys from your host's SSH agent; this key is for sessions
+Optionally, give containers a key of their own for SSH out of them, such as
+`git push`. With `ForwardAgent yes` (see [Connecting](#connecting)), git and
+ssh inside use the keys from your host's SSH agent; this key is for sessions
 without a forwarded agent. Create it in `~/share` and add the public key to
 GitHub:
 
@@ -88,97 +79,63 @@ ssh-keygen -t ed25519 -f ~/share/ssh/id_ed25519_yard
 ```
 
 The container links it as `~/.ssh/id_ed25519`. Neither key is copied, so
-changing or deleting one in `~/share` takes effect immediately. The keys and
-the Podman machine are shared by all projects' yards.
-
-#### The shared Nix volume
-
-Create it once (a project's start fails with "external volume not found"
-without it):
-
-```nu
-podman volume create yard-nix
-```
-
-### Building the image
-
-In a checkout of this repository, build the image as `localhost/yard:latest`,
-which projects use by default:
-
-```nu
-podman build -t yard .
-```
-
-To update the image's tools, update the lock file first, then build:
-
-```nu
-nix flake update   # the latest nixpkgs
-podman build -t yard .
-```
-
-The build fails with a message if the nixpkgs revision has no statically
-linked Nix in the binary cache (see [Static Nix](#static-nix)): wait for the
-next `nixos-unstable`, or pin `flake.lock` back.
-
-A project's container keeps running its image until it's recreated
-(`podman compose up -d`): the new version comes into `/nix` on that start,
-and yards on other versions keep theirs (see [Image
-versions](#image-versions)).
-
-#### Releases
-
-Releases have semantic versions, which say what a project has to do to
-upgrade:
-
-- **Major** (`v2.0.0`): a project has to change something, such as a
-  `YARD_*` variable, a volume or path, the flake outputs it provides, or a
-  tool the image no longer has.
-- **Minor** (`v1.3.0`): something new, such as a tool or a command, that
-  needs nothing from projects.
-- **Patch** (`v1.2.4`): a nixpkgs update or a fix.
-
-A version tag pushed to GitHub releases the image:
-`.github/workflows/release.yaml` builds it for `linux/arm64` and
-`linux/amd64`, each on a runner of its own architecture, and pushes it to
-`ghcr.io/hajdak/yard`:
-
-```nu
-git tag v1.2.3
-git push origin v1.2.3
-```
-
-It's tagged `1.2.3`, and also `1.2`, `1` and `latest`, which follow the
-latest release of their series. A pre-release, such as `v1.3.0-rc.1`, is
-tagged only as itself. A project names one in `YARD_IMAGE`:
-
-- `ghcr.io/hajdak/yard:1.2.3`: exactly that image, so CI is reproducible, and
-  upgrades are deliberate. Recommended.
-- `ghcr.io/hajdak/yard:1`: the latest `1.x`, with every fix and new tool, but
-  no change a project would have to follow.
-
-The release's version is in the image as `VERSION_ID` in `/etc/os-release`,
-which `yard status` shows, and as its `org.opencontainers.image.version`
-label. A local build's is `dev`.
+changing or deleting one in `~/share` takes effect immediately. Both are
+shared by all projects' yards.
 
 ### Using yard in a project
 
 The image holds nothing specific to a project. Each project describes the
 rest in files at its root:
 
+- `compose.yaml`: the container, with the image, the project's name and
+  repository, the volumes and the SSH port.
 - `flake.nix` and `flake.lock`: the `project` package, with the project's
   SDKs, and `devShells.default`, a dev shell with the same packages, for
   [worktree environments](#worktrees): one list for both. The tools every
   yard needs, sshd included, are in the image.
 - `.envrc`: `use flake`, the dev shell for direnv.
-- `compose.yaml`: the image, the project's name, repository URL, the dotfiles'
-  repository, the volumes and the SSH port (each project needs its own port
-  to run alongside others).
-- `compose.ci.yaml`, for CI: only changes the mounts and the mode (see
-  [CI](#ci)).
 - `.devcontainer.json`: for Dev Container clients, pointing at the `yard`
   service in `compose.yaml`.
+- `compose.ci.yaml`, for CI: only changes the mounts and the mode (see
+  [CI](#ci)).
 
-`compose.yaml` names the project in the container's `environment`:
+A `compose.yaml` for a project:
+
+```yaml
+name: <project>
+
+services:
+  yard:
+    image: ghcr.io/hajdak/yard:1.2.3
+    hostname: ${COMPOSE_PROJECT_NAME}-yard
+    # dev as your user, and no SELinux separation, for the ~/share mount.
+    userns_mode: keep-id:uid=1000,gid=1000
+    security_opt:
+      - label=disable
+    environment:
+      YARD_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+      YARD_PROJECT_REPO: git@github.com:<you>/<project>.git
+      YARD_DOTFILES_REPO: git@github.com:<you>/dotfiles.git
+    init: true
+    volumes:
+      - yard:/home/dev
+      - nix:/nix
+      - ${HOME}/share:/home/dev/share:rw
+    ports:
+      - "127.0.0.1:<port>:2222"
+
+volumes:
+  yard:
+    name: ${COMPOSE_PROJECT_NAME}-yard
+  nix:
+    name: yard-nix
+    external: true
+```
+
+Each project needs its own `<port>`, to run alongside others.
+
+The image is a release, by its version (see [Upgrading
+yard](#upgrading-yard)). The container's `environment` names the project:
 
 | Variable | |
 |---|---|
@@ -190,18 +147,7 @@ rest in files at its root:
 
 The container doesn't start without the required ones.
 
-`compose.yaml` names the image with `YARD_IMAGE`, by default the local build:
-
-```yaml
-services:
-  yard:
-    image: ${YARD_IMAGE:-localhost/yard:latest}
-```
-
-Set `YARD_IMAGE` to a release, such as `ghcr.io/hajdak/yard:1.2.3`, to use
-that instead, or make it the default (see [Releases](#releases)).
-
-Two volumes keep everything across restarts and rebuilds:
+Two volumes keep everything across restarts and upgrades:
 
 - `<project>-yard` at `/home/dev`: the project checkout, dotfiles, shell history;
 - `yard-nix` at `/nix`, `external` and shared by every project's yard: the
@@ -297,8 +243,8 @@ first. Commit and push the flake: other yards get the tool on their next start.
 
 Tools such as coding agents release new versions often. Every container
 start sets the profiles to what `~/work/<project>/flake.lock` and
-`~/.config/yard/flake.lock` say, so updating them doesn't need an image
-rebuild:
+`~/.config/yard/flake.lock` say, so updating them doesn't need a new
+image:
 
 ```nu
 yard update   # the latest of everything in both lock files
@@ -390,17 +336,37 @@ such as Testcontainers or a database from a compose file, uses the host's
 Podman:
 
 - `podman` and `docker-compose` (for `podman compose`) in its flake;
-- the host's Podman socket mounted by its `compose.yaml` (`PODMAN_SOCKET` on
-  the host, see [Isolated Podman machine](#isolated-podman-machine));
-- `CONTAINER_HOST: unix:///run/podman/podman.sock` in its `environment`.
+- the host's Podman socket, mounted by its `compose.yaml`, and
+  `CONTAINER_HOST` pointing at it:
+
+  ```yaml
+  services:
+    yard:
+      environment:
+        CONTAINER_HOST: unix:///run/podman/podman.sock
+      volumes:
+        - type: bind
+          source: ${PODMAN_SOCKET:-/run/user/501/podman/podman.sock}
+          target: /run/podman/podman.sock
+          bind:
+            create_host_path: false
+  ```
+
+The socket's path is inside the Podman machine, and depends on its user, 501
+above. Check it, and if it differs, set `PODMAN_SOCKET` on the host:
+
+```nu
+podman machine ssh 'id -u; ls -l "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/podman/podman.sock"'
+```
 
 ### Binaries from outside Nix
 
 A binary downloaded outside Nix, such as a native npm module or an editor
 server, runs as on other distributions. It gets glibc, libstdc++, zlib and
 OpenSSL. One that needs another library reports it as "cannot open shared
-object file"; add its package to `nixLdLibraries` in this repository's
-`flake.nix` and rebuild the image (see [nix-ld](#nix-ld)).
+object file". The libraries are the image's, in `nixLdLibraries` in this
+repository's `flake.nix` (see [nix-ld](#nix-ld)): ask for one there, or add it
+in your own build (see [Building the image](#building-the-image)).
 
 ### Cleaning up /nix
 
@@ -454,6 +420,36 @@ podman volume rm yard-nix
 podman volume create yard-nix
 ```
 
+### Upgrading yard
+
+Releases have semantic versions, which say what upgrading takes:
+
+- **Major** (`2.0.0`): a project has to change something, such as a
+  `YARD_*` variable, a volume or path, the flake outputs it provides, or a
+  tool the image no longer has. Read the release notes first.
+- **Minor** (`1.3.0`): something new, such as a tool or a command, that
+  needs nothing from projects.
+- **Patch** (`1.2.4`): a nixpkgs update or a fix.
+
+Each release is tagged by its version, such as `1.2.3`, and also `1.2`, `1`
+and `latest`, which follow the latest release of their series. In
+`compose.yaml`:
+
+- `ghcr.io/hajdak/yard:1.2.3`: exactly that image, so CI is reproducible,
+  and upgrades are deliberate. Recommended.
+- `ghcr.io/hajdak/yard:1`: the latest `1.x`, with every fix and new tool,
+  but no change a project would have to follow.
+
+To upgrade, change the version and recreate the container:
+
+```nu
+podman compose up -d
+```
+
+The new version comes into `/nix` on that start. Yards of other projects keep
+running theirs, side by side, until they're upgraded too (see [Image
+versions](#image-versions)). `yard status` shows the release a yard runs.
+
 ### CI
 
 CI runs the same image as development, and installs `project` at container
@@ -500,6 +496,67 @@ it as CI does.
 | `yard entrypoint`, `yard sshd` | Run by the image at start |
 
 `yard --help` and `yard <command> --help` show more.
+
+### Additional setup
+
+Not needed to use yard: for a stricter host, and for building yard itself.
+
+#### An isolated Podman machine
+
+Podman's default machine on macOS and Windows mounts your whole home
+directory, so a container could mount any of it. A machine that mounts only
+`~/share`, all yard needs, keeps the rest out of reach. Create one and make it
+the default:
+
+```nu
+podman machine stop podman-machine-default
+podman machine init --volume "$HOME/share:$HOME/share" podman-machine-isolated
+podman machine start --update-connection podman-machine-isolated
+```
+
+Its socket's path may differ: check it as in [Running
+containers](#running-containers).
+
+#### Building the image
+
+In a checkout of this repository, build the image:
+
+```nu
+podman build -t yard .
+```
+
+It's `localhost/yard:latest`; name it as a project's `image:` to use it, or
+with a variable that defaults to a release, such as
+`${YARD_IMAGE:-ghcr.io/hajdak/yard:1.2.3}`, set to it only where you want the
+local build. A local build's version is `dev`.
+
+To update the image's tools, update the lock file first, then build:
+
+```nu
+nix flake update   # the latest nixpkgs
+podman build -t yard .
+```
+
+The build fails with a message if the nixpkgs revision has no statically
+linked Nix in the binary cache (see [Static Nix](#static-nix)): wait for the
+next `nixos-unstable`, or pin `flake.lock` back.
+
+#### Releasing
+
+A version tag pushed to GitHub releases the image:
+`.github/workflows/release.yaml` builds it for `linux/arm64` and
+`linux/amd64`, each on a runner of its own architecture, and pushes it to
+`ghcr.io/hajdak/yard`, tagged as in [Upgrading yard](#upgrading-yard):
+
+```nu
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+Choose the version by what upgrading takes, as there. A pre-release, such as
+`v1.3.0-rc.1`, is tagged only as itself. The version is in the image as
+`VERSION_ID` in `/etc/os-release` and as its `org.opencontainers.image.version`
+label.
 
 ## Architecture
 
@@ -575,7 +632,7 @@ Where each comes from:
 
 | | `image` | `project` | `user` |
 |---|---|---|---|
-| Development | copied into the shared `/nix` volume at container start, if it isn't there; updated by rebuilding the image | at container start, into the shared `/nix` volume, once the project is cloned; an install failure leaves the profiles as they were | at container start, into the shared `/nix` volume, once the dotfiles are cloned |
+| Development | copied into the shared `/nix` volume at container start, if it isn't there; updated with a new image | at container start, into the shared `/nix` volume, once the project is cloned; an install failure leaves the profiles as they were | at container start, into the shared `/nix` volume, once the dotfiles are cloned |
 | CI (`CI=true`) | copied into CI's cached `/nix` at container start, if it isn't there | at container start, into CI's cached `/nix`; an install failure fails the run | not installed: there are no dotfiles |
 
 ### How the image is built
