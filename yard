@@ -34,6 +34,10 @@ def image-store-path []: nothing -> string {
 
 const profiles_dir = '/nix/var/nix/profiles'
 
+# Each directory's direnv cache and GC roots, by project, which keep its
+# environment (see direnv/direnvrc).
+const direnv_layouts_dir = '/nix/var/yard/direnv'
+
 # The project's profiles have a directory of their own, so projects can share
 # one /nix.
 def project-profiles-dir []: nothing -> string {
@@ -110,7 +114,7 @@ def init [] {
   let session_env = $env
   | (select --optional YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO
       CONTAINER_HOST PATH NIX_CACHE_HOME NIX_LD NIX_LD_LIBRARY_PATH SSL_CERT_FILE
-      LANG TERMINFO_DIRS)
+      LANG TERMINFO_DIRS DIRENV_CONFIG)
   | compact
   | update PATH { str join (char esep) }
   $session_env | to dotenv | save --force /etc/environment
@@ -388,7 +392,7 @@ def "main clean" [
   print --stderr ("
     If /nix is shared by other projects' yards, as the yard-nix volume is,
     this also deletes their old generations, and what only their result links
-    or nix-direnv keep. A yard running longer than 30 days without a restart
+    keep. A yard running longer than 30 days without a restart
     can lose its image version or its profiles: restart it.
     " | str dedent)
   if $all {
@@ -405,6 +409,11 @@ def "main clean" [
   for project in (unused-projects) {
     print $'Deleting the profiles of ($project.project), last used ($project."last used")'
     rm --recursive ($profiles_dir | path join $project.project)
+    rm --recursive --force ($direnv_layouts_dir | path join $project.project)
+  }
+  for layout in (unused-direnv-layouts) {
+    print $'Deleting the environment of ($layout.directory) in ($layout.project), last loaded ($layout."last used")'
+    rm --recursive $layout.layout
   }
 
   if $all {
@@ -453,6 +462,29 @@ def projects []: nothing -> table {
 
 def unused-versions []: nothing -> table {
   versions | where {|v| not $v.'this yard' and $v.'last used' < ((date now) - $keep_unused) }
+}
+
+# The direnv environments no directory has loaded for 30 days, and those of
+# this project's directories that are gone. Other projects' directories are in
+# homes this yard doesn't have: only their time counts.
+def unused-direnv-layouts []: nothing -> table {
+  if not ($direnv_layouts_dir | path exists) { return [] }
+  glob ($direnv_layouts_dir | path join '*/*/directory')
+  | each {|marker|
+    let layout = $marker | path dirname
+    {
+      layout: $layout
+      project: ($layout | path dirname | path basename)
+      directory: (open --raw $marker | str trim)
+      'last used': (ls --long $marker | get 0.modified)
+    }
+  }
+  | where {|it|
+    (
+      $it.'last used' < ((date now) - $keep_unused)
+      or ($it.project == $env.YARD_PROJECT_NAME? and not ($it.directory | path exists))
+    )
+  }
 }
 
 def unused-projects []: nothing -> table {

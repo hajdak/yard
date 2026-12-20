@@ -27,6 +27,7 @@ status](#yard-status)):
 ```
 /yard/
 ├── bin/                # Nix, statically linked, and the yard scripts
+├── direnv/             # direnv's configuration, for worktree environments
 ├── flake.nix           # this repository's, what the image package is built from
 ├── flake.lock
 ├── image    → /nix/store/<version>-yard-image
@@ -192,10 +193,13 @@ Garbage collection is shared too, so it's left to `yard clean`, run by hand:
   project's container still runs a program from, such as sshd; restart that
   container. Generations from the last 30 days, which plain `yard clean` keeps,
   aren't affected.
-- A root outside `/nix`, such as a `result` link from `nix build` or a
-  nix-direnv environment, is in a home volume other containers don't have, so
-  their collection deletes what it keeps. `yard install` uses profiles, which
-  are in `/nix`, and creates no such roots.
+- It deletes the worktrees' environments (see [Worktree
+  environments](#worktree-environments)) that no directory has loaded for 30
+  days, and those of its own project's directories that are gone.
+- A root outside `/nix`, such as a `result` link from `nix build`, is in a
+  home volume other containers don't have, so their collection deletes what it
+  keeps. `yard install` uses profiles, and direnv's environments are kept
+  under `/nix/var/yard/direnv`, both in `/nix`.
 
 ### Image versions
 
@@ -259,6 +263,45 @@ architecture, and pushes it to `ghcr.io/hajdak/yard:<tag>`:
 git tag v1.0.0
 git push origin v1.0.0
 ```
+
+### Worktree environments
+
+The `project` profile is what the main checkout, `~/work/<project>`, pins:
+it's on `PATH` everywhere. A worktree on another branch can pin other tools
+in its own `flake.lock`, so each checkout also gets its own environment, from
+its project flake's dev shell, with [direnv](https://direnv.net) and
+[nix-direnv](https://github.com/nix-community/nix-direnv): a project's
+`.envrc` says `use flake`. Entering the directory loads the shell's tools in
+front of `PATH`, and the variables its packages set, such as `JAVA_HOME` or
+`PKG_CONFIG_PATH`; leaving it unloads them. nix-direnv keeps each one until
+the directory's `flake.nix` or `flake.lock` changes, so only the first time
+takes a moment.
+
+Only the project has a dev shell: the image and `user` are the same in every
+worktree, and their profiles are on `PATH`.
+
+direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
+`direnv/` in this repository), not the dotfiles':
+
+- every `.envrc` under `~/work` is trusted, so a new worktree needs no
+  `direnv allow`;
+- each directory's cache and GC roots are under `/nix/var/yard/direnv/<project>`,
+  not in its `.direnv`: every project's yard shares `/nix`, but not homes, and
+  would collect what a root in another home keeps. `yard clean` deletes those
+  no directory has loaded for 30 days.
+
+How each tool gets a worktree's environment:
+
+- Interactive Nu, over SSH or in Rex: `yard.nu` runs direnv before each
+  prompt.
+- Zed over SSH: its own direnv support, with `"load_direnv": "direct"` in its
+  settings.
+- VS Code and other Dev Container clients: a direnv extension.
+- Coding agents: started from a shell in the worktree, they inherit its
+  environment, and so do the commands they run. One agent per worktree.
+- Other commands: `direnv exec <directory> <command>`.
+
+Everything else, such as non-interactive SSH commands, has the profiles.
 
 ### Yard status
 
@@ -384,7 +427,10 @@ The image holds nothing specific to a project. Each project describes the
 rest in files at its root:
 
 - `flake.nix` and `flake.lock`: the `project` package, with the project's
-  SDKs. The tools every yard needs, sshd included, are in the image.
+  SDKs, and `devShells.default`, a dev shell with the same packages, for
+  [worktree environments](#worktree-environments): one list for both. The
+  tools every yard needs, sshd included, are in the image.
+- `.envrc`: `use flake`, the dev shell for direnv.
 - `compose.yaml`, `compose.ci.yaml` and `.devcontainer.json`: the image, the
   project name, repository URL and SSH port (each project needs its own port
   to run alongside others). `compose.yaml` names the project in the

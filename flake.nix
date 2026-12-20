@@ -86,6 +86,11 @@
               openssh
               podman
               docker-compose
+
+              # Each worktree's environment, with yard's configuration in
+              # /yard/direnv (see README.md).
+              direnv
+              nix-direnv
             ];
           };
         }

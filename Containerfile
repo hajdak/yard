@@ -54,6 +54,9 @@ ENV NIX_LD_LIBRARY_PATH=/yard/image/share/nix-ld/lib
 ENV LANG=C.UTF-8
 # Terminal descriptions, including those of newer terminals (see flake.nix).
 ENV TERMINFO_DIRS=/yard/image/share/terminfo
+# direnv's configuration: nix-direnv, roots under /nix and ~/work trusted (see
+# direnv/).
+ENV DIRENV_CONFIG=/yard/direnv
 
 # Everything yard adds is in /yard (see README.md): the project's
 # profiles, through links `yard entrypoint` makes to them, the image package, Nix
@@ -83,6 +86,8 @@ COPY --chmod=755 yard-image /yard/bin/
 RUN ["yard-image", "provision"]
 # The container's environment for Nu sessions, from /etc/environment.
 COPY yard.nu /usr/share/nushell/vendor/autoload/
+# direnv's configuration (DIRENV_CONFIG).
+COPY direnv/ /yard/direnv/
 USER dev
 WORKDIR /home/dev
 

@@ -1,0 +1,12 @@
+# direnv's configuration in a yard (DIRENV_CONFIG=/yard/direnv), for each
+# worktree's environment from its project flake's dev shell (`use flake` in its
+# .envrc). See README.md.
+
+[global]
+# Shells show that the environment changed, not every variable.
+hide_env_diff = true
+
+[whitelist]
+# Every .envrc under ~/work is trusted, without `direnv allow` in each
+# worktree: the yard's own repositories.
+prefix = ["/home/dev/work"]

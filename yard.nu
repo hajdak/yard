@@ -1,12 +1,16 @@
-# The container's environment, from /etc/environment, which `yard entrypoint`
-# writes at every start, for interactive Nu sessions that don't inherit it.
-# SSH sessions get it with sshd's SetEnv and `podman exec` ones from the
-# container, but not, say, one started with a cleared environment.
+# Yard's setup of interactive Nu sessions: the container's environment, and
+# each worktree's from its project flake's dev shell.
 #
 # A vendor autoload file: Nu loads it only in interactive sessions (not for
-# `nu -c` or scripts), after the user's config. So it only adds: the variables
-# that aren't set, and the PATH entries that are missing, in front, keeping
-# the order of those that are there.
+# `nu -c` or scripts), after the user's config.
+
+# The container's environment, from /etc/environment, which `yard entrypoint`
+# writes at every start, for sessions that don't inherit it. SSH sessions get
+# it with sshd's SetEnv and `podman exec` ones from the container, but not,
+# say, one started with a cleared environment. As it's loaded after the
+# user's config, it only adds: the variables that aren't set, and the PATH
+# entries that are missing, in front, keeping the order of those that are
+# there.
 do --env {
   let yard_env = open --raw /etc/environment | from dotenv
   load-env ($yard_env | reject --optional ...($env | columns))
@@ -14,4 +18,18 @@ do --env {
   $env.PATH = $yard_env.PATH? | default '' | split row (char esep) | compact --empty
   | where $it not-in $path
   | append $path
+}
+
+# Each worktree's environment, from its project flake's dev shell (`use flake`
+# in its .envrc): before each prompt, direnv loads it in a directory that has
+# one, and unloads it on leaving. It reports what changed as JSON: null for a
+# variable to unset, and PATH as one string.
+$env.config.hooks.pre_prompt = $env.config.hooks.pre_prompt? | default [] | append {||
+  let changes = direnv export json | from json | default {}
+  let unset = $changes | columns | where {|name| ($changes | get $name) == null }
+  hide-env --ignore-errors ...$unset
+  load-env ($changes | reject ...$unset)
+  if ($env.PATH | describe) == string {
+    $env.PATH = $env.PATH | split row (char esep)
+  }
 }

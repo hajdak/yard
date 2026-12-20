@@ -1,0 +1,19 @@
+# shellcheck shell=bash
+# direnv's library in a yard (DIRENV_CONFIG=/yard/direnv), loaded before each
+# .envrc.
+
+# nix-direnv: `use flake`, cached, with GC roots. From the image package.
+source /yard/image/share/nix-direnv/direnvrc
+
+# Each directory's cache and GC roots under /nix, not in its .direnv: every
+# project's yard shares /nix, not homes, and would collect what roots in
+# another home keep. By project, as homes of different projects can have the
+# same paths. `directory` names the directory, and its time says when it was
+# last loaded: `yard clean` deletes those unused for 30 days, and those of this
+# project's directories that are gone. The path is yard's direnv_layouts_dir.
+direnv_layout_dir() {
+  local dir
+  dir="/nix/var/yard/direnv/${YARD_PROJECT_NAME:-none}/$(printf '%s' "$PWD" | sha1sum | cut -c1-40)"
+  mkdir -p "$dir" && printf '%s\n' "$PWD" >"$dir/directory"
+  printf '%s\n' "$dir"
+}
