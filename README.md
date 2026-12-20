@@ -284,16 +284,22 @@ cache lacks. Without it, the agents are built from source.
   path;
 - the image versions in `/nix`, when a yard last used each and whether it's
   this yard's;
-- the projects in `/nix`, when their yard last started, and their profiles.
+- the projects in `/nix`, when their yard last started, and their profiles;
+- the worktrees' environments in `/nix`, of every project, and when each was
+  last loaded.
 
 `yard list` shows the packages of the image and of both profiles, with their
 versions, and `yard list image`, `yard list project` or `yard list user` those
 of one. They're what's installed now, not what a newer lock file would
-install. It's a table, which Nu can filter:
+install. To find one:
 
 ```nu
-yard list | where name =~ git
+yard list | find git
 ```
+
+`yard list worktrees` shows the [worktrees'](#worktrees) environments, of
+every project: each directory, when it was last loaded, and its dev shell's
+packages, with their versions.
 
 `yard history` (or `yard history project` or `yard history user`) shows what
 each install changed, generation by generation, such as `git: 2.50.1 →
@@ -328,6 +334,9 @@ How each tool gets a worktree's environment:
 - Other commands: `direnv exec <directory> <command>`.
 
 Everything else, such as non-interactive SSH commands, has the profiles.
+
+`yard list worktrees` shows every worktree's environment, as it was last
+loaded, with its packages.
 
 ### Running containers
 
@@ -491,6 +500,7 @@ it as CI does.
 | `yard update [project\|user]` | Update the flakes' lock files |
 | `yard status` | The state of this yard and of the shared `/nix` |
 | `yard list [image\|project\|user]` | Installed packages, with versions |
+| `yard list worktrees` | The worktrees' environments, with their packages |
 | `yard history [project\|user]` | What each install changed |
 | `yard clean [--all]` | Delete from `/nix` what no yard uses any more |
 | `yard entrypoint`, `yard sshd` | Run by the image at start |
@@ -812,6 +822,10 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
   projects can have the same path. Each records its directory, so `yard
   clean` can delete those whose directory is gone, and those no directory
   has loaded for 30 days.
+
+`yard list worktrees` reads the same directories. A directory's packages are
+the `nativeBuildInputs` of nix-direnv's cached environment: the dev shell's
+`packages`, without what the standard environment adds to `PATH`.
 
 nix-direnv uses the Nix on `PATH`, `/yard/bin/nix`. nixpkgs' package also
 names a fallback Nix, which would add nixpkgs' own Nix to the image, so the

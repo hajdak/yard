@@ -145,8 +145,8 @@ def link-key [source: string, link: string] {
 
 # Show the state of this yard, and of the /nix it shares with other yards.
 #
-# Image versions and projects' profiles, and when a yard last used them (`yard
-# clean` deletes those unused for 30 days).
+# Image versions, projects' profiles and worktrees' environments, and when a
+# yard last used them (`yard clean` deletes those unused for 30 days).
 def "main status" [] {
   let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
   let flake = (project-dir) | path join 'flake.nix'
@@ -166,6 +166,13 @@ def "main status" [] {
   print (versions | table)
   print 'Projects in /nix:'
   print (projects | table)
+  print 'Worktree environments in /nix:'
+  print (
+    direnv-layouts
+    | each {|layout| {project: $layout.project, directory: $layout.directory, 'last loaded': $layout.'last used'} }
+    | sort-by project directory
+    | table
+  )
 }
 
 # A profile of this project: its current generation and when it was set.
@@ -204,6 +211,39 @@ def "main list project" []: nothing -> table {
 # List the user profile's packages, with their versions.
 def "main list user" []: nothing -> table {
   packages user
+}
+
+# List the worktrees' environments, of every project, with their packages.
+#
+# Each directory's dev shell, as direnv last loaded it: its packages, the dev
+# shell's own, with their versions, a row each. `yard clean` deletes those no
+# directory has loaded for 30 days.
+def "main list worktrees" []: nothing -> table {
+  direnv-layouts
+  | each {|layout|
+    # nix-direnv's cached environment: nativeBuildInputs is the dev shell's
+    # package list, without what the standard environment adds. None if its
+    # first load failed.
+    let rc = glob ($layout.layout | path join 'flake-profile-*.rc') | get 0?
+    let packages = if $rc == null { [] } else {
+      open --raw $rc
+      | lines
+      | where $it starts-with 'nativeBuildInputs='
+      | get 0? | default ''
+      | parse --regex "^nativeBuildInputs='(?<paths>.*)'$"
+      | get 0?.paths | default ''
+      | split row ' '
+      | compact --empty
+      | store-packages
+    }
+    $packages
+    | each {|package|
+      {project: $layout.project, directory: $layout.directory, 'last loaded': $layout.'last used'}
+      | merge $package
+    }
+  }
+  | flatten
+  | sort-by project directory name
 }
 
 # Show what each install changed in both profiles, with versions.
@@ -247,7 +287,13 @@ def packages [profile: string]: nothing -> table {
   }
   nix-store --query --references ($link | path expand)
   | lines
-  | each { path basename | str substring 33.. | split-store-name }
+  | store-packages
+}
+
+# Store paths as packages, by name, version and outputs: one row for curl's
+# bin and man.
+def store-packages []: list<string> -> table {
+  each { path basename | str substring 33.. | split-store-name }
   | group-by name version --to-table
   | each {|package|
     {
@@ -385,8 +431,10 @@ const keep_unused = 30day
 # Delete what no yard uses any more from /nix, and then unused store paths.
 #
 # Image versions and projects' profiles no yard has started for 30 days,
-# except this yard's own, and old profile generations older than 30 days, or
-# with --all all of them. The current generations always stay.
+# except this yard's own, worktrees' environments no directory has loaded for
+# 30 days, or whose directory in this project is gone, and old profile
+# generations older than 30 days, or with --all all of them. The current
+# generations always stay.
 def "main clean" [
   --all # Delete all old generations, not only those older than 30 days
 ] {
@@ -465,10 +513,10 @@ def unused-versions []: nothing -> table {
   versions | where {|v| not $v.'this yard' and $v.'last used' < ((date now) - $keep_unused) }
 }
 
-# The direnv environments no directory has loaded for 30 days, and those of
-# this project's directories that are gone. Other projects' directories are in
-# homes this yard doesn't have: only their time counts.
-def unused-direnv-layouts []: nothing -> table {
+# Every directory's direnv environment, of every project: its directory, and
+# when direnv last loaded it, the time of the directory file it writes then
+# (see direnv/direnvrc).
+def direnv-layouts []: nothing -> table {
   if not ($direnv_layouts_dir | path exists) { return [] }
   glob ($direnv_layouts_dir | path join '*/*/directory')
   | each {|marker|
@@ -480,6 +528,13 @@ def unused-direnv-layouts []: nothing -> table {
       'last used': (ls --long $marker | get 0.modified)
     }
   }
+}
+
+# The direnv environments no directory has loaded for 30 days, and those of
+# this project's directories that are gone. Other projects' directories are in
+# homes this yard doesn't have: only their time counts.
+def unused-direnv-layouts []: nothing -> table {
+  direnv-layouts
   | where {|it|
     (
       $it.'last used' < ((date now) - $keep_unused)
