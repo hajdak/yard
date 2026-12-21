@@ -20,8 +20,8 @@ RUN nix=$(nix build --max-jobs 0 --no-update-lock-file --no-link \
     && cp -P "$nix"/bin/nix-* /out/yard/bin/
 
 # The image package's closure, copied by that Nix into a separate store, so
-# what building it needed stays in this stage. /yard/image links to it: its
-# store path is the image's version. Its root in
+# what building it needed stays in this stage. /yard/packages/image links to
+# it: its store path is the image's version. Its root in
 # /nix/var/nix/profiles/yard/images is made at every start, by `yard
 # entrypoint`.
 #
@@ -33,12 +33,13 @@ RUN image=$(nix build --no-update-lock-file --no-link \
     && /out/yard/bin/nix copy --no-check-sigs --to /out/root "$image" \
     && mkdir -p /out/root/yard \
     && cp -al /out/root/nix /out/root/yard/nix \
-    && ln -s "$image" /out/yard/image
+    && mkdir /out/yard/packages \
+    && ln -s "$image" /out/yard/packages/image
 
 # The yard image, the same for every project, on an empty one: everything in
-# it comes from the image package, /yard/image. The project is named when the
-# container starts, by its environment (see `yard entrypoint`): YARD_PROJECT_NAME,
-# YARD_PROJECT_REPO and YARD_DOTFILES_REPO.
+# it comes from the image package, /yard/packages/image. The project is named
+# when the container starts, by its environment (see `yard entrypoint`):
+# YARD_PROJECT_NAME, YARD_PROJECT_REPO and YARD_DOTFILES_REPO.
 FROM scratch AS image
 
 # Nix's cache (evaluation results, cache lookups, downloaded flake sources) is
@@ -48,28 +49,29 @@ ENV NIX_CACHE_HOME=/nix/cache
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 # Programs built outside Nix: nix-ld, linked as the standard loader, runs them
 # with glibc and these libraries from the image package.
-ENV NIX_LD=/yard/image/share/nix-ld/lib/ld.so
-ENV NIX_LD_LIBRARY_PATH=/yard/image/share/nix-ld/lib
+ENV NIX_LD=/yard/packages/image/share/nix-ld/lib/ld.so
+ENV NIX_LD_LIBRARY_PATH=/yard/packages/image/share/nix-ld/lib
 # UTF-8 without a locale package: glibc has C.UTF-8 built in.
 ENV LANG=C.UTF-8
 # Terminal descriptions, including those of newer terminals (see flake.nix).
-ENV TERMINFO_DIRS=/yard/image/share/terminfo
+ENV TERMINFO_DIRS=/yard/packages/image/share/terminfo
 # direnv's configuration: nix-direnv, roots under /nix and ~/work trusted (see
 # direnv/).
 ENV DIRENV_CONFIG=/yard/direnv
 
-# Everything yard adds is in /yard (see README.md): the project's
-# profiles, through links `yard entrypoint` makes to them, the image package, Nix
-# and the yard scripts. Then /usr/bin and /bin, with only the links `yard-image
-# provision` makes into the image package. Each line goes in front: project
-# first, so its pinned SDKs are the ones CI has too, then user, then
-# ~/.local/bin, so nothing installed there outside Nix hides a profile's tool.
+# Everything yard adds is in /yard (see README.md): in /yard/packages, links to
+# the project's profiles, which `yard entrypoint` makes, and to the image
+# package, and in /yard/bin, Nix and the yard scripts. Then /usr/bin and /bin,
+# with only the links `yard-image provision` makes into the image package. Each
+# line goes in front: project first, so its pinned SDKs are the ones CI has
+# too, then user, then ~/.local/bin, so nothing installed there outside Nix
+# hides a profile's tool.
 ENV PATH=/usr/bin:/bin
 ENV PATH=/yard/bin:$PATH
-ENV PATH=/yard/image/bin:$PATH
+ENV PATH=/yard/packages/image/bin:$PATH
 ENV PATH=/home/dev/.local/bin:$PATH
-ENV PATH=/yard/profiles/user/bin:$PATH
-ENV PATH=/yard/profiles/project/bin:$PATH
+ENV PATH=/yard/packages/user/bin:$PATH
+ENV PATH=/yard/packages/project/bin:$PATH
 
 # /nix and /yard/nix, in one layer, so their hardlinks stay. Nix runs
 # single-user as dev, without a daemon and without root, so dev owns them.
@@ -77,7 +79,7 @@ ENV PATH=/yard/profiles/project/bin:$PATH
 # another layer. Numeric, as the dev user doesn't exist before provision.
 COPY --from=bootstrap --chown=1000:1000 /out/root /
 
-# Nix, /yard/image, and the flake it's built from.
+# Nix, /yard/packages/image, and the flake it's built from.
 COPY --from=bootstrap /out/yard /yard
 
 # The base layout, dev and the configuration, as root. No shell before it, so
@@ -103,5 +105,5 @@ COPY --chmod=755 yard /yard/bin/
 ENTRYPOINT ["/yard/bin/nix", "shell", \
     "--option", "substituters", "local?root=/yard", \
     "--option", "require-sigs", "false", \
-    "/yard/image", "--command", "yard", "entrypoint"]
+    "/yard/packages/image", "--command", "yard", "entrypoint"]
 CMD ["yard", "sshd"]

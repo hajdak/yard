@@ -13,7 +13,7 @@ case "$PWD" in
 esac
 
 # nix-direnv: `use flake`, cached, with GC roots. From the image package.
-source /yard/image/share/nix-direnv/direnvrc
+source /yard/packages/image/share/nix-direnv/direnvrc
 
 # Each directory's cache and GC roots under /nix, not in its .direnv: every
 # project's yard shares /nix, not homes, and would collect what roots in

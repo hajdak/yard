@@ -1,4 +1,4 @@
-#!/yard/image/bin/nu
+#!/yard/packages/image/bin/nu
 # Nu from the image package, by its path, not through /usr/bin/env: provision
 # runs before that exists.
 
@@ -18,22 +18,23 @@ export const work_dir = $home_dir | path join 'work'
 # Everything yard adds to the image, in one place to look at.
 export const yard_dir = '/yard'
 
+# Links to what a yard's tools come from: the image package, and the project's
+# profiles, project and user. At the same path in every yard, so PATH doesn't
+# depend on the project: the image is the same for every project, which is
+# named only when its container starts. Outside /nix, which every yard shares,
+# and outside home, a volume.
+export const packages_dir = $yard_dir | path join 'packages'
+
 # The image package, everything the image is made of, Nu included, but Nix,
 # which is in /yard/bin: a link to its store path. Its hash is the image's
 # version.
-export const image_link = $yard_dir | path join 'image'
-
-# Links to the project's profiles, at the same path in every yard, so PATH
-# doesn't depend on the project: the image is the same for every project, which
-# is named only when its container starts. Outside /nix, which every yard
-# shares, and outside home, a volume.
-export const profile_links_dir = $yard_dir | path join 'profiles'
+export const image_link = $packages_dir | path join 'image'
 
 # Provision the image: the base layout, dev, /etc/nix/nix.conf.
 #
 # Runs as root, on an empty image with only /nix and /yard, with Nu from the
-# image package. The base layout links into /yard/image. Nothing about a
-# project: that's named when the container starts (see `yard entrypoint`).
+# image package. The base layout links into /yard/packages/image. Nothing about
+# a project: that's named when the container starts (see `yard entrypoint`).
 def "main provision" [] {
   # root, dev and their groups, first, so what follows can name them, and
   # where to look them up. dev's shell is Nu from the image package. `*`
@@ -104,9 +105,14 @@ def "main provision" [] {
   ' | str dedent | save --force /etc/os-release
   ln -sfn /etc/os-release /usr/lib/os-release
 
-  # install sets the owner only on the directories it's given, so all. The
-  # profile links are made at every container start, as dev.
-  install -d -o dev -g dev $home_dir $work_dir $profile_links_dir
+  # install sets the owner only on the directories it's given, so all.
+  install -d -o dev -g dev $home_dir $work_dir
+
+  # dev makes the profile links at every container start, but can't delete
+  # root's image link, which everything runs from: sticky. Not writable by
+  # everyone, or the kernel (fs.protected_symlinks) would keep root from
+  # following dev's links.
+  install -d -o root -g dev -m 1775 $packages_dir
 
   # The container's environment, for what doesn't inherit it: `yard entrypoint`
   # writes it at every start, as dev, so it's dev's.

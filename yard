@@ -69,7 +69,7 @@ def main [] {
 #
 # The command is by default `yard sshd`. Run by `nix shell` (see
 # Containerfile), which puts the image package in front of PATH: remove it, so
-# the profiles come first again, and /yard/image stands for it.
+# the profiles come first again, and /yard/packages/image stands for it.
 def --wrapped "main entrypoint" [...command: string] {
   $env.PATH = $env.PATH | where {|dir| not ($dir | str starts-with '/nix/store/') }
   init
@@ -294,7 +294,7 @@ def history [profile: string] {
 # buildEnv, links to (its references), by name, version and outputs, such as
 # curl's bin and man. Empty for a profile not installed yet.
 def packages [profile: string]: nothing -> table {
-  let link = if $profile == 'image' { $image_link } else { profile-dir $profile }
+  let link = $packages_dir | path join $profile
   if not ($link | path exists) {
     print --stderr $'No ($profile) profile yet: run `yard install ($profile)`.'
     return []
@@ -392,11 +392,11 @@ def "main update user" [] {
     ' | str dedent)
 }
 
-# Link the project's profiles, project and user, into profile_links_dir. The
+# Link the project's profiles, project and user, into packages_dir. The
 # profiles needn't exist yet.
 def link-profiles [] {
   for name in [project user] {
-    ln -sfn (profile-dir $name) ($profile_links_dir | path join $name)
+    ln -sfn (profile-dir $name) ($packages_dir | path join $name)
   }
 }
 

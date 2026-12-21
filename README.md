@@ -599,9 +599,9 @@ state of a yard at a glance:
 ├── direnv/             # direnv's configuration, for worktree environments
 ├── flake.nix           # this repository's, what the image package is built from
 ├── flake.lock
-├── image    → /nix/store/<version>-yard-image
 ├── nix/                # the image's /nix again, as hardlinks
-└── profiles/
+└── packages/           # what the tools on PATH come from
+    ├── image   → /nix/store/<version>-yard-image
     ├── project → /nix/var/nix/profiles/yard/projects/<project>/project
     └── user    → /nix/var/nix/profiles/yard/projects/<project>/user
 ```
@@ -610,7 +610,8 @@ Only what other programs look for at standard paths is outside it: `/etc`
 (`passwd`, `group`, `nsswitch.conf`, `os-release`, `nix/nix.conf`,
 `environment`, CA certificates, `services`, `protocols`), `/bin/sh`,
 `/usr/bin/env`, `/usr/share/zoneinfo`, the loader, all generated, most of them
-links into `/yard/image`, and Nu's `/usr/share/nushell/vendor/autoload/yard.nu`.
+links into `/yard/packages/image`, and Nu's
+`/usr/share/nushell/vendor/autoload/yard.nu`.
 
 `/yard/flake.nix` and `flake.lock` are what the image package was built from,
 as `/etc/nixos` is for NixOS. Like the rest of the image they're fixed by the
@@ -624,7 +625,7 @@ Each comes from a package of the same name in a flake:
 | | Flake | Content |
 |---|---|---|
 | `nix` | `flake.nix` (yard) | Nix, statically linked (`nixStatic`): `/yard/bin/nix`, outside `/nix`, so it runs before anything is in a `/nix` volume |
-| `image` | `flake.nix` (yard) | Everything else the image is made of: Nu, CA certificates, time zones, [nix-ld](https://github.com/nix-community/nix-ld), direnv, and the container's tools. Fixed by the image: `/yard/image` |
+| `image` | `flake.nix` (yard) | Everything else the image is made of: Nu, CA certificates, time zones, [nix-ld](https://github.com/nix-community/nix-ld), direnv, and the container's tools. Fixed by the image: `/yard/packages/image` |
 | `project` | `flake.nix` (project) | The project's SDKs |
 | `user` | `~/.config/yard/flake.nix`, in the dotfiles | Coding agents and tools used interactively |
 
@@ -637,7 +638,7 @@ project pins its own versions, and the store keeps once what projects share.
 project, as every project's yard shares one `/nix` (see [One Nix store for all
 projects](#one-nix-store-for-all-projects)). The image doesn't know the
 project, so `PATH` has them through links at the same path in every yard,
-`/yard/profiles/{project,user}`, which `yard entrypoint` points at the
+`/yard/packages/{project,user}`, which `yard entrypoint` points at the
 project's at every start. Each flake's `flake.lock` pins nixpkgs, so every
 machine and CI run gets the same versions.
 
@@ -673,29 +674,30 @@ and none of its store ends up in the image.
    package from the binary cache only, never building it (see [Static
    Nix](#static-nix)), and copies the binary to `/yard/bin`. With it, it
    copies the closure of the `image` package into a separate store:
-   what building it needed stays in that stage. It links `/yard/image` to the
-   package, whose store path is the image's version (see [Image
-   versions](#image-versions)), and makes `/yard/nix`, the same store again,
-   as hardlinks.
+   what building it needed stays in that stage. It links
+   `/yard/packages/image` to the package, whose store path is the image's
+   version (see [Image versions](#image-versions)), and makes `/yard/nix`,
+   the same store again, as hardlinks.
 2. The image starts from `scratch` and copies in `/nix` and `/yard/nix`, in
    one layer, so they take the space of one, owned by `dev`; then `/yard`,
    with Nix, `flake.nix` and `flake.lock`, and the `yard-image` script.
-3. `yard-image provision` runs as root with Nu from `/yard/image`, in exec
-   form, as there is no shell before it. It writes `/etc/passwd`,
+3. `yard-image provision` runs as root with Nu from `/yard/packages/image`,
+   in exec form, as there is no shell before it. It writes `/etc/passwd`,
    `/etc/group` with `dev` and `/etc/nsswitch.conf` first, so what follows can
-   name users and groups. It links the base layout into `/yard/image`
+   name users and groups. It links the base layout into `/yard/packages/image`
    (`/bin/sh`, `/usr/bin/env`, the loader, `/etc/ssl/certs`,
    `/etc/services`, `/etc/protocols`, `/usr/share/zoneinfo`), creates `/tmp`,
    `/root` and `dev`'s directories, and writes `/etc/os-release` and
-   `/etc/nix/nix.conf`. It creates `/etc/environment` and `/yard/profiles`
-   owned by `dev`, for `yard entrypoint` to fill at every start. Nothing in
-   the image depends on a project.
+   `/etc/nix/nix.conf`. It creates `/etc/environment`, owned by `dev`, for
+   `yard entrypoint` to fill at every start, and lets `dev` add the profile
+   links to `/yard/packages`, but not delete root's `image` link (mode
+   `1775`). Nothing in the image depends on a project.
 4. The image copies in `yard.nu`, `direnv/` and, last, the `yard` script, so
    changing them rebuilds only those layers, not the image package.
 
 `yard-image` holds what the build runs, `provision`, and the paths both
 scripts share; `yard` everything the container runs. Both run on Nu from
-`/yard/image`, which is also `dev`'s login shell.
+`/yard/packages/image`, which is also `dev`'s login shell.
 
 `/etc/os-release` names the OS `yard`, not NixOS nor like any distribution:
 tools that see those look for what a yard doesn't have, such as
@@ -718,13 +720,13 @@ with a musl toolchain for an hour or more.
 
 ### Container start
 
-The entrypoint, `nix shell /yard/image --command yard entrypoint`, first
-copies what `/nix` lacks of the image package (see [Image
+The entrypoint, `nix shell /yard/packages/image --command yard entrypoint`,
+first copies what `/nix` lacks of the image package (see [Image
 versions](#image-versions)). Then `yard entrypoint` sets the container up
 for its project, from its environment:
 
 1. creates `~/work/<project>`;
-2. links `/yard/profiles` to the project's profiles;
+2. links `project` and `user` in `/yard/packages` to the project's profiles;
 3. marks the image version and the project as used, for `yard clean`;
 4. installs the profiles: a failure is reported and the container starts
    anyway, except in CI;
@@ -758,8 +760,9 @@ entrypoint` writes it to `/etc/environment` too:
 #### PATH
 
 `PATH` has the profiles, `project`, then `user`, then `~/.local/bin`, then
-`/yard/image`, then `/yard/bin`, with Nix, then `/usr/bin` and `/bin`, with
-only the links into `/yard/image`. `/bin/sh` is bash from `/yard/image`.
+`/yard/packages/image`, then `/yard/bin`, with Nix, then `/usr/bin` and
+`/bin`, with only the links into `/yard/packages/image`. `/bin/sh` is bash
+from `/yard/packages/image`.
 
 `project` comes first, so its pinned SDKs win over the same tools in `user`,
 which CI doesn't install: a tool that works locally is the one CI gets.
@@ -813,8 +816,8 @@ Nix-built programs run only from `/nix/store`, and the `/nix` volume hides the
 image's own `/nix`. So the image package, with Nu and what the base layout
 links to, must be in the shared `/nix` too. The entrypoint puts it there: Nix
 from `/yard/bin`, which needs nothing from `/nix`, runs `nix shell
-/yard/image` with `/yard/nix` as its only substituter, which copies in what
-`/nix` lacks of the package, and then runs `yard entrypoint`. `/yard/nix` is
+/yard/packages/image` with `/yard/nix` as its only substituter, which copies in
+what `/nix` lacks of the package, and then runs `yard entrypoint`. `/yard/nix` is
 the image's `/nix` again, under a path no volume hides, as hardlinks, so it
 takes no space. Without a volume, or with one that has the package, nothing
 is copied; that takes a moment. This works with any `/nix`: a named volume, a
@@ -879,8 +882,8 @@ image's points at `/yard/bin/nix` too.
 A binary built for other distributions asks for the standard loader,
 `/lib/ld-linux-aarch64.so.1` or `/lib64/ld-linux-x86-64.so.2`. There, the
 image links nix-ld, which runs it with glibc's loader and the libraries in
-`/yard/image/share/nix-ld/lib` (`NIX_LD`, `NIX_LD_LIBRARY_PATH`), laid out as
-NixOS's `programs.nix-ld` does: libstdc++, zlib and OpenSSL. Those are
+`/yard/packages/image/share/nix-ld/lib` (`NIX_LD`, `NIX_LD_LIBRARY_PATH`),
+laid out as NixOS's `programs.nix-ld` does: libstdc++, zlib and OpenSSL. Those are
 already in the image for its own tools, so they cost only links.
 
 ### Terminals and time zones
