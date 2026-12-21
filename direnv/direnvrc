@@ -2,6 +2,16 @@
 # direnv's library in a yard (DIRENV_CONFIG=/yard/direnv), loaded before each
 # .envrc.
 
+# Only in checkouts and worktrees, the directories in ~/work: elsewhere, even
+# after `direnv allow`, no .envrc runs. The path is also in direnv.toml.
+case "$PWD" in
+  /home/dev/work/?*) ;;
+  *)
+    log_error "a yard's direnv works only inside ~/work, not in $PWD"
+    exit 1
+    ;;
+esac
+
 # nix-direnv: `use flake`, cached, with GC roots. From the image package.
 source /yard/image/share/nix-direnv/direnvrc
 
@@ -10,10 +20,17 @@ source /yard/image/share/nix-direnv/direnvrc
 # another home keep. By project, as homes of different projects can have the
 # same paths. `directory` names the directory, and its time says when it was
 # last loaded: `yard clean` deletes those unused for 30 days, and those of this
-# project's directories that are gone. The path is yard's direnv_layouts_dir.
+# project's directories that are gone. The path is in yard's project_roots_dir.
+#
+# Named by its path in ~/work, to read, such as gym-docs-1c03e9aa for
+# ~/work/gym/docs: cut to 60 characters, as file names have a limit, and with
+# a hash of the whole path, as a-b/c and a/b-c would have the same name.
 direnv_layout_dir() {
-  local dir
-  dir="/nix/var/yard/direnv/${YARD_PROJECT_NAME:-none}/$(printf '%s' "$PWD" | sha1sum | cut -c1-40)"
+  local dir name hash
+  name="${PWD#/home/dev/work/}"
+  name="${name//\//-}"
+  hash="$(printf '%s' "$PWD" | sha1sum | cut -c1-8)"
+  dir="/nix/var/nix/profiles/yard/projects/${YARD_PROJECT_NAME:-none}/direnv/${name:0:60}-$hash"
   mkdir -p "$dir" && printf '%s\n' "$PWD" >"$dir/directory"
   printf '%s\n' "$dir"
 }

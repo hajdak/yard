@@ -282,8 +282,8 @@ cache lacks. Without it, the agents are built from source.
 - the project, its repository, and whether its flake is there yet;
 - its profiles: the current generation, when it was installed and its store
   path;
-- the image versions in `/nix`, when a yard last used each and whether it's
-  this yard's;
+- the image versions in `/nix`, their release, when a yard last used each and
+  whether it's this yard's;
 - the projects in `/nix`, when their yard last started, and their profiles;
 - the worktrees' environments in `/nix`, of every project, and when each was
   last loaded.
@@ -306,7 +306,7 @@ each install changed, generation by generation, such as `git: 2.50.1 →
 2.51.0`, with sizes. To undo an update:
 
 ```nu
-nix profile rollback --profile /nix/var/nix/profiles/<project>/<name>
+nix profile rollback --profile /nix/var/nix/profiles/yard/projects/<project>/<name>
 ```
 
 `cat /etc/os-release` shows the release too, as `VERSION_ID`, and the image's
@@ -322,6 +322,7 @@ directory loads the shell's tools in front of `PATH`, and the variables its
 packages set, such as `JAVA_HOME` or `PKG_CONFIG_PATH`; leaving it unloads
 them. Only the first time takes a moment, and again after the directory's
 `flake.nix` or `flake.lock` changes. A new worktree needs no `direnv allow`.
+Outside `~/work`, direnv loads nothing, even after `direnv allow`.
 
 How each tool gets a worktree's environment:
 
@@ -405,6 +406,18 @@ below.
 What `yard status` lists as last used more than 30 days ago, and not this
 yard's, is what `yard clean` would delete.
 
+To delete something sooner, delete it in `/nix/var/nix/profiles/yard`, which
+has everything yard keeps in `/nix`, and run `yard clean`:
+
+| To delete | Remove |
+|---|---|
+| an image version | `images/<release>-<version>` |
+| a project's profiles and environments | `projects/<project>` |
+| a worktree's environment | `projects/<project>/direnv/<path in ~/work>-<hash>` |
+
+Store paths something else uses stay. A running yard needs its image version
+and its profiles: they come back when it restarts.
+
 Caveats:
 
 - It sees what other containers' running Nix commands use, but not what their
@@ -418,11 +431,12 @@ Caveats:
 
 ### Starting over
 
-To start a project's profiles over, remove its directory in the shared
-volume, from its yard, and restart the container, which installs them again:
+To start a project's profiles and worktree environments over, remove its
+directory in the shared volume, from its yard, and restart the container,
+which installs the profiles again; direnv makes the environments again:
 
 ```nu
-rm -r /nix/var/nix/profiles/<project>
+rm -r /nix/var/nix/profiles/yard/projects/<project>
 ```
 
 To start the whole store over, for every project, stop all yards and remove
@@ -588,8 +602,8 @@ state of a yard at a glance:
 ├── image    → /nix/store/<version>-yard-image
 ├── nix/                # the image's /nix again, as hardlinks
 └── profiles/
-    ├── project → /nix/var/nix/profiles/<project>/project
-    └── user    → /nix/var/nix/profiles/<project>/user
+    ├── project → /nix/var/nix/profiles/yard/projects/<project>/project
+    └── user    → /nix/var/nix/profiles/yard/projects/<project>/user
 ```
 
 Only what other programs look for at standard paths is outside it: `/etc`
@@ -619,8 +633,8 @@ large tool such as Podman, is in its own flake: the image stays small, each
 project pins its own versions, and the store keeps once what projects share.
 
 `project` and `user` are Nix profiles, installed at every start, in
-`/nix/var/nix/profiles/<project>/<name>`, a directory per project, as every
-project's yard shares one `/nix` (see [One Nix store for all
+`/nix/var/nix/profiles/yard/projects/<project>/<name>`, a directory per
+project, as every project's yard shares one `/nix` (see [One Nix store for all
 projects](#one-nix-store-for-all-projects)). The image doesn't know the
 project, so `PATH` has them through links at the same path in every yard,
 `/yard/profiles/{project,user}`, which `yard entrypoint` points at the
@@ -757,7 +771,7 @@ still comes before the image's.
 All yards on a machine share the `yard-nix` volume, so a store path two
 projects use, such as the same nixpkgs' bash or JDK, is downloaded and stored
 once. Each project's profiles have a directory of their own,
-`/nix/var/nix/profiles/<project>`, and every container sees all of them. A
+`/nix/var/nix/profiles/yard/projects/<project>`, and every container sees all of them. A
 new project's yard installs its own profiles, downloading only the store
 paths that aren't there yet. Two containers can install at the same time, as
 Nix locks the store. Nix's cache (`/nix/cache`, `NIX_CACHE_HOME`) is in the
@@ -770,8 +784,28 @@ Garbage collection is shared too, so it's left to `yard clean`, run by hand.
 Every root that keeps something must be in `/nix`, which all yards see: a
 root in a home volume, which other yards don't see, wouldn't keep anything
 from their collection. So profiles, image versions and direnv's environments
-all have their roots under `/nix`, and each has a time saying when a yard
-last used it, which `yard clean` deletes it by.
+all have their roots in one directory in `/nix`, and each has a time saying
+when a yard last used it, which `yard clean` deletes it by:
+
+```
+/nix/var/nix/profiles/yard/
+├── images/
+│   └── <release>-<version>        → /nix/store/<version>-yard-image
+└── projects/
+    └── <project>/
+        ├── project                → project-<n>-link
+        ├── project-<n>-link       → /nix/store/<hash>-yard-project
+        ├── user                   → user-<n>-link
+        ├── user-<n>-link          → /nix/store/<hash>-yard-user
+        └── direnv/
+            └── <path in ~/work>-<hash>/
+```
+
+Each `-<n>-link` is a generation of a profile, and a root of its own. It's in
+Nix's profiles directory, though not all of it is profiles, as Nix finds
+roots there at any depth, and `nix-collect-garbage` old generations. Nix also
+links some of these from `/nix/var/nix/gcroots/auto`, and removes those links
+itself once what they point to is gone.
 
 #### Image versions
 
@@ -790,9 +824,11 @@ The package's store path is the image's version: its hash, such as
 `b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever anything in
 `flake.nix` or `flake.lock` does, and stays the same otherwise, so two
 images built from the same flake have the same version and share it. Each
-version has its own root in `/nix/var/nix/gcroots/yard`, named by it, which
-keeps it from `yard clean` until no yard has used it for 30 days. Every start
-sets the root's time, so its time says when a yard last used it.
+version has its own root in `/nix/var/nix/profiles/yard/images`, which keeps
+it from `yard clean` until no yard has used it for 30 days. It's named by the
+release, `dev` for a local build, and the version, so two releases with the
+same version have a root each. Every start sets the root's time, so its time
+says when a yard last used it.
 
 So yards from different images run on one `/nix` side by side, each with its
 own Nix, Nu, tools and `/bin/sh`, and an image never changes what another
@@ -819,9 +855,12 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
 
 - every `.envrc` under `~/work` is trusted, so a new worktree needs no
   `direnv allow`;
-- each directory's cache and GC roots are under
-  `/nix/var/yard/direnv/<project>/<hash of its path>`, not in its `.direnv`:
-  every project's yard shares `/nix`, but not homes, and would collect what a
+- outside `~/work`, `direnvrc` stops before the `.envrc` runs, even after
+  `direnv allow`;
+- each directory's cache and GC roots are in the project's directory in
+  `/nix/var/nix/profiles/yard/projects`, as `direnv/<path in ~/work>-<hash>`,
+  such as `direnv/gym-docs-1c03e9aa` for `~/work/gym/docs`, not in its
+  `.direnv`: every project's yard shares `/nix`, but not homes, and would collect what a
   root in another home keeps. They're per project, as homes of different
   projects can have the same path. Each records its directory, so `yard
   clean` can delete those whose directory is gone, and those no directory

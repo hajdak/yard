@@ -18,11 +18,32 @@ def project-dir []: nothing -> string {
   $work_dir | path join $env.YARD_PROJECT_NAME
 }
 
-# A root for each image version in /nix, every project's yard sharing it:
-# links named by the version to the image package's store path. The
+# Everything yard keeps in /nix, which every project's yard shares, in one
+# place to look at: deleting something here lets the next collection delete
+# what only it kept. Under Nix's profiles directory, where Nix finds roots at
+# any depth, and nix-collect-garbage old generations.
+const roots_dir = '/nix/var/nix/profiles/yard'
+
+# A root for each image version: links to the image package's store path. The
 # entrypoint copies the package into /nix (see Containerfile), and `yard
-# init` adds its root.
-const version_roots_dir = '/nix/var/nix/gcroots/yard'
+# entrypoint` adds its root.
+const image_roots_dir = $roots_dir | path join 'images'
+
+# A directory for each project: its profiles, project and user, with their
+# generations, and in direnv/ the cache and GC roots of each directory's
+# environment (see direnv/direnvrc).
+const project_roots_dir = $roots_dir | path join 'projects'
+
+# The release of this yard's image, such as 1.2.3, or dev for a local build.
+def image-release []: nothing -> string {
+  open --raw /etc/os-release | from dotenv | get VERSION_ID
+}
+
+# This image's root: its release, to read, and its version, which tells apart
+# local builds, all dev.
+def image-root-name []: nothing -> string {
+  $'(image-release)-(image-version)'
+}
 
 def image-version []: nothing -> string {
   image-store-path | path basename | str substring 0..31
@@ -32,20 +53,12 @@ def image-store-path []: nothing -> string {
   ls --long --directory $image_link | get 0.target
 }
 
-const profiles_dir = '/nix/var/nix/profiles'
-
-# Each directory's direnv cache and GC roots, by project, which keep its
-# environment (see direnv/direnvrc).
-const direnv_layouts_dir = '/nix/var/yard/direnv'
-
-# The project's profiles have a directory of their own, so projects can share
-# one /nix.
-def project-profiles-dir []: nothing -> string {
-  $profiles_dir | path join $env.YARD_PROJECT_NAME
+def project-roots-dir []: nothing -> string {
+  $project_roots_dir | path join $env.YARD_PROJECT_NAME
 }
 
 def profile-dir [name: string]: nothing -> string {
-  project-profiles-dir | path join $name
+  project-roots-dir | path join $name
 }
 
 def main [] {
@@ -152,7 +165,7 @@ def "main status" [] {
   let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
   let flake = (project-dir) | path join 'flake.nix'
   print ({
-    release: (open --raw /etc/os-release | from dotenv | get VERSION_ID)
+    release: (image-release)
     image: (image-version)
     nixpkgs: $'($nixpkgs.rev | str substring 0..11), ($nixpkgs.lastModified * 1_000_000_000 | into datetime | format date '%Y-%m-%d')'
     project: $env.YARD_PROJECT_NAME
@@ -389,12 +402,12 @@ def link-profiles [] {
 
 # Mark this yard's image version and project as used, for `yard clean`, which
 # deletes those no yard has used for a while: make the version's root anew, so
-# its time is now, and touch the project's profiles directory.
+# its time is now, and touch the project's directory.
 def mark-used [] {
-  mkdir $version_roots_dir
-  ln -sfn (image-store-path) ($version_roots_dir | path join (image-version))
-  mkdir (project-profiles-dir)
-  touch (project-profiles-dir)
+  mkdir $image_roots_dir
+  ln -sfn (image-store-path) ($image_roots_dir | path join (image-root-name))
+  mkdir (project-roots-dir)
+  touch (project-roots-dir)
 }
 
 # Install the project's profiles: project and user.
@@ -455,13 +468,12 @@ def "main clean" [
   }
 
   for version in (unused-versions $unused_since) {
-    print $'Deleting image version ($version.version), last used ($version."last used")'
-    rm ($version_roots_dir | path join $version.version)
+    print $'Deleting image version ($version.release)-($version.version), last used ($version."last used")'
+    rm ($image_roots_dir | path join $'($version.release)-($version.version)')
   }
   for project in (unused-projects $unused_since) {
-    print $'Deleting the profiles of ($project.project), last used ($project."last used")'
-    rm --recursive ($profiles_dir | path join $project.project)
-    rm --recursive --force ($direnv_layouts_dir | path join $project.project)
+    print $'Deleting the profiles and environments of ($project.project), last used ($project."last used")'
+    rm --recursive ($project_roots_dir | path join $project.project)
   }
   for layout in (unused-direnv-layouts $unused_since) {
     print $'Deleting the environment of ($layout.directory) in ($layout.project), last loaded ($layout."last used")'
@@ -475,27 +487,31 @@ def "main clean" [
   }
 }
 
-# The image versions in /nix: when a yard last used each, and whether it's
-# this yard's.
+# The image versions in /nix: their release, when a yard last used each, and
+# whether it's this yard's. Releases built from the same flake have the same
+# version, and a root each.
 def versions []: nothing -> table {
-  if not ($version_roots_dir | path exists) { return [] }
-  let own = image-version
-  ls --long --all $version_roots_dir
+  if not ($image_roots_dir | path exists) { return [] }
+  let own = image-root-name
+  ls --long --all $image_roots_dir
   | each {|root|
-    {
-      version: ($root.name | path basename)
-      'last used': $root.modified
-      'this yard': (($root.name | path basename) == $own)
-    }
+    let name = $root.name | path basename
+    # The release can have dashes too, such as 1.3.0-rc.1.
+    $name
+    | parse --regex '^(?<release>.+)-(?<version>[0-9a-z]{32})$'
+    | insert 'last used' $root.modified
+    | insert 'this yard' ($name == $own)
   }
+  | flatten
   | sort-by 'last used' --reverse
 }
 
 # The projects with profiles in /nix: when a yard last used each, which
 # profiles it has, and whether it's this yard's.
 def projects []: nothing -> table {
-  ls --long --all $profiles_dir
-  | where type == dir and ($it.name | path basename) != 'per-user'
+  if not ($project_roots_dir | path exists) { return [] }
+  ls --long --all $project_roots_dir
+  | where type == dir
   | each {|dir|
     let name = $dir.name | path basename
     {
@@ -520,13 +536,13 @@ def unused-versions [since: datetime]: nothing -> table {
 # when direnv last loaded it, the time of the directory file it writes then
 # (see direnv/direnvrc).
 def direnv-layouts []: nothing -> table {
-  if not ($direnv_layouts_dir | path exists) { return [] }
-  glob ($direnv_layouts_dir | path join '*/*/directory')
+  if not ($project_roots_dir | path exists) { return [] }
+  glob ($project_roots_dir | path join '*/direnv/*/directory')
   | each {|marker|
     let layout = $marker | path dirname
     {
       layout: $layout
-      project: ($layout | path dirname | path basename)
+      project: ($layout | path dirname --num-levels 2 | path basename)
       directory: (open --raw $marker | str trim)
       'last used': (ls --long $marker | get 0.modified)
     }
