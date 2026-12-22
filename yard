@@ -542,19 +542,18 @@ def unused-versions [since: datetime]: nothing -> table {
   versions | where {|v| not $v.'this yard' and $v.'last used' < $since }
 }
 
-# Every workspace with an environment, of every project: its directory, the
-# root of its environment, and when direnv last loaded that, the time of the
-# directory file it writes then (see direnv/direnvrc).
+# Every workspace with an environment, of every project: its directory, read
+# back from the name of its environment's root, that root, and when direnv last
+# loaded it, the root's time (see direnv/direnvrc).
 def workspaces []: nothing -> table {
   if not ($project_roots_dir | path exists) { return [] }
-  glob ($project_roots_dir | path join '*/workspaces/*/directory')
-  | each {|marker|
-    let root = $marker | path dirname
+  glob ($project_roots_dir | path join '*/workspaces/*')
+  | each {|root|
     {
       root: $root
       project: ($root | path dirname --num-levels 2 | path basename)
-      directory: (open --raw $marker | str trim)
-      'last used': (ls --long $marker | get 0.modified)
+      directory: ($work_dir | path join ($root | path basename | str replace --all '+' '/' | url decode))
+      'last used': (ls --long --directory $root | get 0.modified)
     }
   }
 }

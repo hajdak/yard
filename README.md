@@ -417,7 +417,7 @@ has everything yard keeps in `/nix`, and run `yard clean`:
 |---|---|
 | an image version | `images/<release>-<version>` |
 | a project's profiles and environments | `projects/<project>` |
-| a workspace's environment, not its files | `projects/<project>/workspaces/<path in ~/work>-<hash>` |
+| a workspace's environment, not its files | `projects/<project>/workspaces/<path in ~/work>`, with `+` for `/` |
 
 Store paths something else uses stay. A running yard needs its image version
 and its profiles: they come back when it restarts.
@@ -806,7 +806,7 @@ when a yard last used it, which `yard clean` deletes it by:
         ├── user                   → user-<n>-link
         ├── user-<n>-link          → /nix/store/<hash>-yard-user
         └── workspaces/
-            └── <path in ~/work>-<hash>/
+            └── <path in ~/work>/    # with + for /
 ```
 
 Each `-<n>-link` is a generation of a profile, and a root of its own. It's in
@@ -866,14 +866,14 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
 - outside `~/work`, `direnvrc` stops before the `.envrc` runs, even after
   `direnv allow`;
 - each workspace's cache and GC roots are in the project's directory in
-  `/nix/var/nix/profiles/yard/projects`, as
-  `workspaces/<path in ~/work>-<hash>`, such as
-  `workspaces/gym-docs-1c03e9aa` for `~/work/gym/docs`, not in its `.direnv`:
-  every project's yard shares `/nix`, but not homes, and would
-  collect what a root in another home keeps. They're per project, as homes of
-  different projects can have the same path. Each records its directory, so
-  `yard clean` can delete those whose directory is gone, and those no directory
-  has loaded for 30 days.
+  `/nix/var/nix/profiles/yard/projects`, as `workspaces/<path in ~/work>`,
+  not in its `.direnv`: every project's yard shares `/nix`, but not homes, and
+  would collect what a root in another home keeps. They're per project, as
+  homes of different projects can have the same path. The name has `+` for
+  `/`, such as `gym+docs` for `~/work/gym/docs`, and `%2B` and `%25` for a `+`
+  or `%` in the path itself, so `yard clean` can read the path back and delete
+  those whose directory is gone. Every load sets the time, so it can also
+  delete those not loaded for 30 days.
 
 `yard list workspaces` reads the same directories. A directory's packages are
 the `nativeBuildInputs` of nix-direnv's cached environment: the dev shell's

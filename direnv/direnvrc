@@ -18,19 +18,20 @@ source /yard/packages/image/share/nix-direnv/direnvrc
 # Each directory's cache and GC roots under /nix, not in its .direnv: every
 # project's yard shares /nix, not homes, and would collect what roots in
 # another home keep. By project, as homes of different projects can have the
-# same paths. `directory` names the directory, and its time says when it was
-# last loaded: `yard clean` deletes those unused for 30 days, and those of this
-# project's directories that are gone. The path is in yard's project_roots_dir.
+# same paths. The time says when it was last loaded: `yard clean` deletes those
+# unused for 30 days, and those of this project's directories that are gone.
+# The path is in yard's project_roots_dir.
 #
-# Named by its path in ~/work, to read, such as gym-docs-1c03e9aa for
-# ~/work/gym/docs: cut to 60 characters, as file names have a limit, and with
-# a hash of the whole path, as a-b/c and a/b-c would have the same name.
+# Named by its path in ~/work, with + for /, such as gym+docs for
+# ~/work/gym/docs. yard reads the path back from it (see workspaces there), so
+# a + or % in the path itself is encoded, as in URLs.
 direnv_layout_dir() {
-  local dir name hash
+  local dir name
   name="${PWD#/home/dev/work/}"
-  name="${name//\//-}"
-  hash="$(printf '%s' "$PWD" | sha1sum | cut -c1-8)"
-  dir="/nix/var/nix/profiles/yard/projects/${YARD_PROJECT_NAME:-none}/workspaces/${name:0:60}-$hash"
-  mkdir -p "$dir" && printf '%s\n' "$PWD" >"$dir/directory"
+  name="${name//\%/%25}"
+  name="${name//+/%2B}"
+  name="${name//\//+}"
+  dir="/nix/var/nix/profiles/yard/projects/${YARD_PROJECT_NAME:-none}/workspaces/$name"
+  mkdir -p "$dir" && touch "$dir"
   printf '%s\n' "$dir"
 }
