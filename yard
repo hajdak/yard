@@ -337,6 +337,10 @@ def images []: nothing -> table {
   | sort-by 'last used' --reverse
 }
 
+def unused-images [since: datetime]: nothing -> table {
+  images | where {|it| not $it.'this yard' and $it.'last used' < $since }
+}
+
 # The projects with profiles in /nix: when a yard last used each, which
 # profiles it has, and whether it's this yard's. Last used is the time of its
 # profile links, not of its directory, which deleting an old generation
@@ -361,8 +365,8 @@ def projects []: nothing -> table {
   | sort-by 'last used' --reverse
 }
 
-def unused-images [since: datetime]: nothing -> table {
-  images | where {|it| not $it.'this yard' and $it.'last used' < $since }
+def unused-projects [since: datetime]: nothing -> table {
+  projects | where {|p| not $p.'this yard' and $p.'last used' < $since }
 }
 
 # Every workspace with an environment, of every project: its directory, read
@@ -392,10 +396,6 @@ def unused-workspaces [since: datetime]: nothing -> table {
       or ($it.project == $env.YARD_PROJECT_NAME? and not ($it.directory | path exists))
     )
   }
-}
-
-def unused-projects [since: datetime]: nothing -> table {
-  projects | where {|p| not $p.'this yard' and $p.'last used' < $since }
 }
 
 # Set the profile to the flake output.
