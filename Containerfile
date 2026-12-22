@@ -59,13 +59,13 @@ ENV TERMINFO_DIRS=/yard/packages/image/share/terminfo
 # direnv/).
 ENV DIRENV_CONFIG=/yard/direnv
 
-# Everything yard adds is in /yard (see ARCHITECTURE.md): in /yard/packages,
-# links to the project's profiles, which `yard-start` makes, and to the image
-# package, and in /yard/bin, Nix and the yard scripts. Then /usr/bin and /bin,
-# with only the links `yard-image provision` makes into the image package. Each
-# line goes in front: project first, so its pinned SDKs are the ones CI has
-# too, then user, then ~/.local/bin, so nothing installed there outside Nix
-# hides a profile's tool.
+# Everything yard adds is in /yard (see docs/architecture.md): in
+# /yard/packages, links to the project's profiles, which `yard-start` makes,
+# and to the image package, and in /yard/bin, Nix and the yard scripts. Then
+# /usr/bin and /bin, with only the links `yard-image provision` makes into the
+# image package. Each line goes in front: project first, so its pinned SDKs are
+# the ones CI has too, then user, then ~/.local/bin, so nothing installed there
+# outside Nix hides a profile's tool.
 ENV PATH=/usr/bin:/bin
 ENV PATH=/yard/bin:$PATH
 ENV PATH=/yard/packages/image/bin:$PATH

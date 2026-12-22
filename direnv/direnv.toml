@@ -1,6 +1,6 @@
 # direnv's configuration in a yard (DIRENV_CONFIG=/yard/direnv), for each
 # workspace's environment from its project flake's dev shell (`use flake` in its
-# .envrc). See ARCHITECTURE.md.
+# .envrc). See docs/architecture.md.
 
 [global]
 # Shells show that the environment changed, not every variable.

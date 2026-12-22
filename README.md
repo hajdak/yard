@@ -41,7 +41,7 @@ Examples below use `<project>` for the project name (`name:` in the project's
 `compose.yaml`) and `<port>` for the SSH port the project's `compose.yaml`
 publishes.
 
-How yard works inside is in [ARCHITECTURE.md](ARCHITECTURE.md).
+How yard works inside is in [docs/architecture.md](docs/architecture.md).
 
 ### Terms
 
@@ -393,8 +393,8 @@ A binary downloaded outside Nix, such as a native npm module or an editor
 server, runs as on other distributions. It gets glibc, libstdc++, zlib and
 OpenSSL. One that needs another library reports it as "cannot open shared
 object file". The libraries are the image's, in `nixLdLibraries` in this
-repository's `flake.nix` (see [nix-ld](ARCHITECTURE.md#nix-ld)): ask for one
-there, or add it in your own build (see [Building the
+repository's `flake.nix` (see [nix-ld](docs/architecture.md#nix-ld)): ask for
+one there, or add it in your own build (see [Building the
 image](#building-the-image)).
 
 ### Cleaning up /nix
@@ -495,8 +495,8 @@ podman compose up -d
 
 The new version comes into `/nix` on that start. Yards of other projects keep
 running theirs, side by side, until they're upgraded too (see [Image
-versions](ARCHITECTURE.md#image-versions)). `yard status` shows the release a
-yard runs.
+versions](docs/architecture.md#image-versions)). `yard status` shows the
+release a yard runs.
 
 ### CI
 
@@ -586,8 +586,9 @@ podman build -t yard .
 ```
 
 The build fails with a message if the nixpkgs revision has no statically
-linked Nix in the binary cache (see [Static Nix](ARCHITECTURE.md#static-nix)):
-wait for the next `nixos-unstable`, or pin `flake.lock` back.
+linked Nix in the binary cache (see [Static
+Nix](docs/architecture.md#static-nix)): wait for the next `nixos-unstable`, or
+pin `flake.lock` back.
 
 #### Releasing
 

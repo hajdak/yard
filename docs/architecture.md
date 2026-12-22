@@ -1,7 +1,7 @@
 # Architecture
 
 How yard works inside. How to use it, and what its terms mean, is in
-[README.md](README.md).
+[README.md](../README.md).
 
 ## Everything in /yard
 

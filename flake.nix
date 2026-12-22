@@ -2,7 +2,7 @@
   description = "Yard: everything the image is made of";
 
   # The same in every project, as the image is. The image package's store
-  # path is the image's version (see ARCHITECTURE.md).
+  # path is the image's version (see docs/architecture.md).
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =
@@ -91,7 +91,7 @@
               openssh
 
               # Each workspace's environment, with yard's configuration in
-              # /yard/direnv (see ARCHITECTURE.md).
+              # /yard/direnv (see docs/architecture.md).
               direnv
               # nix-direnv uses the Nix on PATH, /yard/bin/nix. Its fallback,
               # for when there's none, runs the same one, instead of nixpkgs'
