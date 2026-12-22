@@ -283,11 +283,11 @@ def history [profile: string] {
 # Images and projects' profiles no yard has started for 30 days (or
 # --days), except this yard's own, workspaces' environments not loaded for as
 # long, or whose directory in this project is gone, and profile generations
-# replaced longer ago than that, or with --all all old ones. The current
-# generations always stay.
+# replaced longer ago than that, or with --old-generations however recently.
+# The current generations always stay.
 def "main clean" [
   --days: int = 30 # Keep what was used in the last this many days
-  --all # Delete all old generations, not only the older ones
+  --old-generations # Delete old generations from those days too
 ] {
   # Nix takes no less, and would fail only after the roots are deleted.
   if $days < 1 { error make {msg: '--days must be at least 1'} }
@@ -298,10 +298,10 @@ def "main clean" [
     keep. A yard running longer than ($days) days without a restart
     can lose its image or its profiles: restart it.
     " | str dedent)
-  if $all {
+  if $old_generations {
     print --stderr ("
-      With --all, their running containers can lose programs that still run
-      from an old generation, such as sshd: restart them.
+      With --old-generations, their running containers can lose programs that
+      still run from an old generation, such as sshd: restart them.
       " | str dedent)
   }
 
@@ -318,7 +318,7 @@ def "main clean" [
     rm --recursive $workspace.root
   }
 
-  if $all {
+  if $old_generations {
     nix-collect-garbage --delete-old
   } else {
     nix-collect-garbage --delete-older-than $'($days)d'

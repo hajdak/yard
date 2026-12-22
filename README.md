@@ -388,9 +388,9 @@ in your own build (see [Building the image](#building-the-image)).
 automatically. Run it by hand:
 
 ```nu
-yard clean            # what no yard has used for 30 days
-yard clean --days 7   # what no yard has used for 7 days
-yard clean --all      # also every old generation
+yard clean                    # what no yard has used for 30 days
+yard clean --days 7           # what no yard has used for 7 days
+yard clean --old-generations  # also old generations from those days
 ```
 
 30 days is the default; `--days` sets another number of days for everything
@@ -401,8 +401,8 @@ below.
   without a restart can lose them: restart it. To keep a project's profiles
   anyway, start its yard once in a while.
 - It deletes old generations of every project's profiles, not only of the
-  container's own: those replaced more than 30 days ago, or with `--all` all of
-  them. Current generations always stay.
+  container's own: those replaced more than 30 days ago, or with
+  `--old-generations` all of them. Current generations always stay.
 - It deletes the workspaces' environments that haven't been loaded for 30
   days, and those of its own project's directories that are gone.
 - Then it deletes the store paths nothing uses any more.
@@ -426,10 +426,10 @@ and its profiles: they come back when it restarts.
 Caveats:
 
 - It sees what other containers' running Nix commands use, but not what their
-  other processes use. `yard clean --all` can delete an old generation another
-  project's container still runs a program from, such as sshd; restart that
-  container. Generations in use in the last 30 days, which plain `yard clean`
-  keeps, aren't affected.
+  other processes use. `yard clean --old-generations` can delete an old
+  generation another project's container still runs a program from, such as
+  sshd; restart that container. Generations in use in the last 30 days, which
+  plain `yard clean` keeps, aren't affected.
 - A root outside `/nix`, such as a `result` link from `nix build`, is in a
   home volume other containers don't have, so their collection deletes what it
   keeps. Use `nix build --no-link`, or a profile.
@@ -500,8 +500,8 @@ A project's `.github/workflows/ci.yaml`:
    a lock change it restores the latest `/nix` instead, so only what changed
    is downloaded;
 2. gets the yard image and runs the project's commands in it;
-3. if the locks changed, runs `yard clean --all`, so `/nix` keeps only what the
-   current profiles use and the images of the last 30 days, and
+3. if the locks changed, runs `yard clean --old-generations`, so `/nix` keeps
+   only what the current profiles use and the images of the last 30 days, and
    saves it under the new key.
 
 The cache stores `/nix` as one archive, so every run restores the whole of
@@ -525,7 +525,7 @@ it as CI does.
 | `yard list [image\|project\|user]` | Installed packages, with versions |
 | `yard list workspaces` | The project's workspaces' environments, with their packages |
 | `yard history [project\|user]` | What each install changed |
-| `yard clean [--days N] [--all]` | Delete from `/nix` what no yard has used for 30 days, or `N` |
+| `yard clean [--days N] [--old-generations]` | Delete from `/nix` what no yard has used for 30 days, or `N` |
 
 `yard --help` and `yard <command> --help` show more.
 
