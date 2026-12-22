@@ -26,7 +26,7 @@ export const image_link = $packages_dir | path join 'image'
 # any depth, and nix-collect-garbage old generations.
 export const roots_dir = '/nix/var/nix/profiles/yard'
 
-# A root for each image version: links to the image package's store path. The
+# A root for each image: links to the image package's store path. The
 # entrypoint copies the package into /nix (see Containerfile), and `yard-start
 # entrypoint` adds its root.
 export const image_roots_dir = $roots_dir | path join 'images'

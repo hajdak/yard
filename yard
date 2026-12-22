@@ -13,7 +13,7 @@ def main [] {
 
 # Show the state of this yard, and of the /nix it shares with other yards.
 #
-# Image versions, projects' profiles and workspaces' environments, and when a
+# Images, projects' profiles and workspaces' environments, and when a
 # yard last used them (`yard clean` deletes those unused for 30 days, by
 # default).
 def "main status" [] {
@@ -32,7 +32,7 @@ def "main status" [] {
   print 'Profiles:'
   print ([project user] | each {|name| profile-status $name } | table)
   print 'Images in /nix:'
-  print (versions | table)
+  print (images | table)
   print 'Projects in /nix:'
   print (projects | table)
   print 'Workspaces in /nix:'
@@ -273,7 +273,7 @@ def "main install user" [] {
 
 # Delete what no yard uses any more from /nix, and then unused store paths.
 #
-# Image versions and projects' profiles no yard has started for 30 days (or
+# Images and projects' profiles no yard has started for 30 days (or
 # --days), except this yard's own, workspaces' environments not loaded for as
 # long, or whose directory in this project is gone, and profile generations
 # replaced longer ago than that, or with --all all old ones. The current
@@ -289,7 +289,7 @@ def "main clean" [
     If /nix is shared by other projects' yards, as the yard-nix volume is,
     this also deletes their old generations, and what only their result links
     keep. A yard running longer than ($days) days without a restart
-    can lose its image version or its profiles: restart it.
+    can lose its image or its profiles: restart it.
     " | str dedent)
   if $all {
     print --stderr ("
@@ -298,9 +298,9 @@ def "main clean" [
       " | str dedent)
   }
 
-  for version in (unused-versions $unused_since) {
-    print $'Deleting image version ($version.release)-($version.version), last used ($version."last used")'
-    rm ($image_roots_dir | path join $'($version.release)-($version.version)')
+  for image in (unused-images $unused_since) {
+    print $'Deleting image ($image.release)-($image.version), last used ($image."last used")'
+    rm ($image_roots_dir | path join $'($image.release)-($image.version)')
   }
   for project in (unused-projects $unused_since) {
     print $'Deleting the profiles and environments of ($project.project), last used ($project."last used")'
@@ -318,10 +318,10 @@ def "main clean" [
   }
 }
 
-# The image versions in /nix: their release, when a yard last used each, and
-# whether it's this yard's. Releases built from the same flake have the same
-# version, and a root each.
-def versions []: nothing -> table {
+# The images in /nix: their release and version, when a yard last used each,
+# and whether it's this yard's. Releases built from the same flake have the
+# same version, and a root each.
+def images []: nothing -> table {
   if not ($image_roots_dir | path exists) { return [] }
   let own = image-root-name
   ls --long --all $image_roots_dir
@@ -361,8 +361,8 @@ def projects []: nothing -> table {
   | sort-by 'last used' --reverse
 }
 
-def unused-versions [since: datetime]: nothing -> table {
-  versions | where {|v| not $v.'this yard' and $v.'last used' < $since }
+def unused-images [since: datetime]: nothing -> table {
+  images | where {|it| not $it.'this yard' and $it.'last used' < $since }
 }
 
 # Every workspace with an environment, of every project: its directory, read

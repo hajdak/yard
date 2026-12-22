@@ -120,8 +120,8 @@ def link-profiles [] {
   }
 }
 
-# Mark this yard's image version and project as used, for `yard clean`, which
-# deletes those no yard has used for a while: make the version's root anew, so
+# Mark this yard's image and project as used, for `yard clean`, which
+# deletes those no yard has used for a while: make the image's root anew, so
 # its time is now, and touch the project's profiles, the links themselves, not
 # their generations, whose time says when they were installed. The directory's
 # time counts only while it has no profiles (see projects).

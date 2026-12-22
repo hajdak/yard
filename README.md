@@ -282,8 +282,8 @@ cache lacks. Without it, the agents are built from source.
 - the project, its repository, and whether its flake is there yet;
 - its profiles: the current generation, when it was installed and its store
   path;
-- the image versions in `/nix`, their release, when a yard last used each and
-  whether it's this yard's;
+- the images in `/nix`, their release and version, when a yard last used each
+  and whether it's this yard's;
 - the projects in `/nix`, when their yard last started, and their profiles;
 - the workspaces' environments in `/nix`, of every project, and when each was
   last loaded.
@@ -396,7 +396,7 @@ yard clean --all      # also every old generation
 30 days is the default; `--days` sets another number of days for everything
 below.
 
-- It deletes the image versions and the projects' profiles that no yard has
+- It deletes the images and the projects' profiles that no yard has
   started with for 30 days, except its own. A yard that runs longer than that
   without a restart can lose them: restart it. To keep a project's profiles
   anyway, start its yard once in a while.
@@ -407,7 +407,7 @@ below.
   days, and those of its own project's directories that are gone.
 - Then it deletes the store paths nothing uses any more.
 
-Of the image versions and projects `yard status` lists, `yard clean` would
+Of the images and projects `yard status` lists, `yard clean` would
 delete those last used more than 30 days ago that aren't this yard's; of the
 workspaces, all last loaded that long ago, this project's too.
 
@@ -416,11 +416,11 @@ has everything yard keeps in `/nix`, and run `yard clean`:
 
 | To delete | Remove |
 |---|---|
-| an image version | `images/<release>-<version>` |
+| an image | `images/<release>-<version>` |
 | a project's profiles and environments | `projects/<project>` |
 | a workspace's environment, not its files | `projects/<project>/workspaces/<path in ~/work>`, with `+` for `/` |
 
-Store paths something else uses stay. A running yard needs its image version
+Store paths something else uses stay. A running yard needs its image
 and its profiles: they come back when it restarts.
 
 Caveats:
@@ -501,7 +501,7 @@ A project's `.github/workflows/ci.yaml`:
    is downloaded;
 2. gets the yard image and runs the project's commands in it;
 3. if the locks changed, runs `yard clean --all`, so `/nix` keeps only what the
-   current profiles use and the image versions of the last 30 days, and
+   current profiles use and the images of the last 30 days, and
    saves it under the new key.
 
 The cache stores `/nix` as one archive, so every run restores the whole of
@@ -733,7 +733,7 @@ up for its project, from its environment:
 
 1. creates `~/work/<project>`;
 2. links `project` and `user` in `/yard/packages` to the project's profiles;
-3. marks the image version and the project as used, for `yard clean`;
+3. marks the image and the project as used, for `yard clean`;
 4. installs the profiles: a failure is reported and the container starts
    anyway, except in CI;
 5. links the SSH keys from `~/share/ssh`, without overwriting real key files,
@@ -760,8 +760,8 @@ entrypoint` writes it to `/etc/environment` too:
   that and `PATH`;
 - Nu sessions read it with `yard-shell.nu`, in Nu's vendor autoload directory,
   which Nu loads after the user's config. It only adds the variables that
-  aren't set and the `PATH` entries that are missing, so a session with a cleared
-  environment gets them too, and one that set its own keeps them.
+  aren't set and the `PATH` entries that are missing, so a session with a
+  cleared environment gets them too, and one that set its own keeps them.
 
 #### PATH
 
@@ -793,7 +793,7 @@ Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
 Garbage collection is shared too, so it's left to `yard clean`, run by hand.
 Every root that keeps something must be in `/nix`, which all yards see: a
 root in a home volume, which other yards don't see, wouldn't keep anything
-from their collection. So profiles, image versions and workspaces' environments
+from their collection. So profiles, images and workspaces' environments
 all have their roots in one directory in `/nix`, and each has a time saying
 when a yard last used it, which `yard clean` deletes it by:
 
@@ -823,12 +823,12 @@ Nix-built programs run only from `/nix/store`, and the `/nix` volume hides the
 image's own `/nix`. So the image package, with Nu and what the base layout
 links to, must be in the shared `/nix` too. The entrypoint puts it there: Nix
 from `/yard/bin`, which needs nothing from `/nix`, runs `nix shell
-/yard/packages/image` with `/yard/nix` as its only substituter, which copies in
-what `/nix` lacks of the package, and then runs `yard-start entrypoint`.
+/yard/packages/image` with `/yard/nix` as its only substituter, which copies
+in what `/nix` lacks of the package, and then runs `yard-start entrypoint`.
 `/yard/nix` is the image's `/nix` again, under a path no volume hides, as
-hardlinks, so it takes no space. Without a volume, or with one that has the package, nothing
-is copied; that takes a moment. This works with any `/nix`: a named volume, a
-bind mount such as CI's, or none.
+hardlinks, so it takes no space. Without a volume, or with one that has the
+package, nothing is copied; that takes a moment. This works with any `/nix`: a
+named volume, a bind mount such as CI's, or none.
 
 The package's store path is the image's version: its hash, such as
 `b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever `flake.nix` or
@@ -857,8 +857,8 @@ nix-direnv caches each environment until the directory's `flake.nix` or
 
 In Nu, `yard-shell.nu` adds a `pre_prompt` hook that runs `direnv export
 json`, as direnv's documentation does, rather than a hook on directory
-changes, so it also notices edits to `.envrc` or `flake.lock`. Variables direnv unsets are
-removed rather than set to null, and `PATH` stays a list.
+changes, so it also notices edits to `.envrc` or `flake.lock`. Variables
+direnv unsets are removed rather than set to null, and `PATH` stays a list.
 
 direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
 `direnv/` in this repository), not the dotfiles':
@@ -877,9 +877,9 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
   those whose directory is gone. Every load sets the time, so it can also
   delete those not loaded for 30 days.
 
-`yard list workspaces` reads the project's directories there. A directory's packages are
-the `nativeBuildInputs` of nix-direnv's cached environment: the dev shell's
-`packages`, without what the standard environment adds to `PATH`.
+`yard list workspaces` reads the project's directories there. A directory's
+packages are the `nativeBuildInputs` of nix-direnv's cached environment: the
+dev shell's `packages`, without what the standard environment adds to `PATH`.
 
 nix-direnv uses the Nix on `PATH`, `/yard/bin/nix`. nixpkgs' package also
 names a fallback Nix, which would add nixpkgs' own Nix to the image, so the
