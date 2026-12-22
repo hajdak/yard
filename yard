@@ -82,13 +82,14 @@ def "main list user" []: nothing -> table {
   packages user
 }
 
-# List the workspaces' environments, of every project, with their packages.
+# List this project's workspaces' environments, with their packages.
 #
 # Each directory's dev shell, as direnv last loaded it: its packages, the dev
 # shell's own, with their versions, a row each. `yard clean` deletes those no
 # directory has loaded for 30 days, by default.
 def "main list workspaces" []: nothing -> table {
   workspaces
+  | where project == $env.YARD_PROJECT_NAME
   | each {|workspace|
     # nix-direnv's cached environment: nativeBuildInputs is the dev shell's
     # package list, without what the standard environment adds. None if its
@@ -107,12 +108,12 @@ def "main list workspaces" []: nothing -> table {
     }
     $packages
     | each {|package|
-      {project: $workspace.project, directory: $workspace.directory, 'last loaded': $workspace.'last used'}
+      {directory: $workspace.directory, 'last loaded': $workspace.'last used'}
       | merge $package
     }
   }
   | flatten
-  | sort-by project directory name
+  | sort-by directory name
 }
 
 # Show what each install changed in both profiles, with versions.

@@ -297,9 +297,9 @@ install. To find one:
 yard list | find git
 ```
 
-`yard list workspaces` shows the [workspaces'](#workspaces) environments, of
-every project: each directory, when it was last loaded, and its dev shell's
-packages, with their versions.
+`yard list workspaces` shows the environments of this project's
+[workspaces](#workspaces): each directory, when it was last loaded, and its
+dev shell's packages, with their versions.
 
 `yard history` (or `yard history project` or `yard history user`) shows what
 each install changed, generation by generation, such as `git: 2.50.1 →
@@ -339,8 +339,9 @@ How each tool gets a workspace's environment:
 
 Everything else, such as non-interactive SSH commands, has the profiles.
 
-`yard list workspaces` shows every workspace's environment, as it was last
-loaded, with its packages.
+`yard list workspaces` shows the environment of each of the project's
+workspaces, as it was last loaded, with its packages. `yard status` shows the
+workspaces of every project.
 
 ### Running containers
 
@@ -522,7 +523,7 @@ it as CI does.
 | `yard update [project\|user]` | Update the flakes' lock files |
 | `yard status` | The state of this yard and of the shared `/nix` |
 | `yard list [image\|project\|user]` | Installed packages, with versions |
-| `yard list workspaces` | The workspaces' environments, with their packages |
+| `yard list workspaces` | The project's workspaces' environments, with their packages |
 | `yard history [project\|user]` | What each install changed |
 | `yard clean [--days N] [--all]` | Delete from `/nix` what no yard has used for 30 days, or `N` |
 
@@ -876,7 +877,7 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
   those whose directory is gone. Every load sets the time, so it can also
   delete those not loaded for 30 days.
 
-`yard list workspaces` reads the same directories. A directory's packages are
+`yard list workspaces` reads the project's directories there. A directory's packages are
 the `nativeBuildInputs` of nix-direnv's cached environment: the dev shell's
 `packages`, without what the standard environment adds to `PATH`.
 
