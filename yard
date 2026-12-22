@@ -193,7 +193,7 @@ def "main setup" [] {
   # Cloned once it has a commit: a fetch that failed leaves .git without one,
   # and the next run finishes it.
   let has_dotfiles = (
-    do { ^git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
+    do { git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
   ) == 0
   if ($env.YARD_DOTFILES_REPO? | is-not-empty) and not $has_dotfiles {
     print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'

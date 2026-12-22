@@ -55,11 +55,11 @@ def init [] {
   # older profile from the cached /nix. No garbage collection: /nix is shared by
   # every project's yard, so that's left to `yard clean`.
   if $env.CI? == 'true' {
-    ^yard install
+    yard install
   } else {
-    # yard has printed why.
-    try { ^yard install } catch {
-      print --stderr 'Not everything is installed: run `yard install` to try again.'
+    # yard install has printed why.
+    try { yard install } catch {
+      print --stderr 'Starting with the profiles as they were: run `yard install` to try again.'
     }
   }
 
@@ -132,7 +132,7 @@ def mark-used [] {
   touch (project-roots-dir)
   for name in [project user] {
     let profile = profile-dir $name
-    if ($profile | path exists --no-symlink) { ^touch -h $profile }
+    if ($profile | path exists --no-symlink) { touch --no-deref $profile }
   }
 }
 
