@@ -11,6 +11,99 @@ def main [] {
   help main
 }
 
+# Clone the dotfiles and the project, and install their profiles.
+#
+# Dotfiles repo in home dir and project repo in work dir, each followed by
+# installing the profile from its flake: user from the dotfiles, project from
+# the project.
+def "main setup" [] {
+  # Cloned once it has a commit: a fetch that failed leaves .git without one,
+  # and the next run finishes it.
+  let has_dotfiles = (
+    do { git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
+  ) == 0
+  if ($env.YARD_DOTFILES_REPO? | is-not-empty) and not $has_dotfiles {
+    print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'
+    cd $home_dir
+    git init --initial-branch main
+    let set_remote = if 'origin' in (git remote | lines) { 'set-url' } else { 'add' }
+    git remote $set_remote origin $env.YARD_DOTFILES_REPO
+    git fetch
+    git checkout --track --force origin/main
+    git config status.showUntrackedFiles no
+    main install user
+  }
+
+  let project_dir = project-dir
+  if not ($project_dir | path join '.git' | path exists) {
+    print $'Cloning project from ($env.YARD_PROJECT_REPO) into ($project_dir)'
+    cd $project_dir
+    git clone $env.YARD_PROJECT_REPO .
+    main install project
+  }
+}
+
+# Install the project's profiles: project and user.
+#
+# Sets the Nix profiles to the flakes' packages of the same name: project from
+# the project's flake, user from the dotfiles'.
+def "main install" [] {
+  main install project
+  main install user
+}
+
+# Install project from the project's flake, if it's there.
+def "main install project" [] {
+  if ((project-dir) | path join 'flake.nix' | path exists) {
+    install-profile (profile-dir project) $'(project-dir)#project'
+  } else {
+    print --stderr $'No flake.nix in (project-dir), so no project profile: run `yard setup`.'
+  }
+}
+
+# Install user from the dotfiles' flake, if they have one.
+def "main install user" [] {
+  if ($user_flake | path join 'flake.nix' | path exists) {
+    install-profile (profile-dir user) $'($user_flake)#user'
+  } else if $env.CI? != 'true' {
+    # CI has no dotfiles, so no user profile, and nothing to report.
+    print --stderr $'No ($user_flake), so no user profile: run `yard setup`.'
+  }
+}
+
+# Set the profile to the flake output.
+def install-profile [profile: string, installable: string] {
+  mkdir ($profile | path dirname)
+  print $'Installing ($installable) into ($profile)'
+  nix build --no-link --profile $profile $installable
+}
+
+# Update the lock files of both flakes: project and user.
+#
+# Run `yard install` to set the profiles to them.
+def "main update" [] {
+  main update project
+  main update user
+}
+
+# Update the project flake's lock file.
+def "main update project" [] {
+  nix flake update --flake (project-dir)
+  print 'Run `yard install project` to apply it, and commit flake.lock.'
+}
+
+# Update the dotfiles flake's lock file, for user: coding agents and tools.
+def "main update user" [] {
+  if not ($user_flake | path join 'flake.nix' | path exists) {
+    error make {msg: $'No ($user_flake): run `yard setup`.'}
+  }
+  nix flake update --flake $user_flake
+  print ($'
+    Run `yard install user` to apply it, and commit and push
+    ($user_flake | path join flake.lock).
+    ' | str dedent)
+}
+
 # Show the state of this yard, and of the /nix it shares with other yards.
 #
 # Images, projects' profiles and workspaces' environments, and when a
@@ -116,36 +209,6 @@ def "main list workspaces" []: nothing -> table {
   | sort-by directory name
 }
 
-# Show what each install changed in both profiles, with versions.
-#
-# Packages added, removed or updated, and sizes. Generation by generation, as
-# far back as there are generations: `yard clean` deletes those replaced more
-# than 30 days ago, by default.
-def "main history" [] {
-  history project
-  history user
-}
-
-# Show what each install changed in the project profile.
-def "main history project" [] {
-  history project
-}
-
-# Show what each install changed in the user profile.
-def "main history user" [] {
-  history user
-}
-
-def history [profile: string] {
-  let dir = profile-dir $profile
-  if not ($dir | path exists) {
-    print --stderr $'No ($profile) profile yet: run `yard install ($profile)`.'
-    return
-  }
-  print $'($profile):'
-  nix profile diff-closures --profile $dir
-}
-
 # The packages of the image package or of a profile: what its store path, a
 # buildEnv, links to (its references), by name, version and outputs, such as
 # curl's bin and man. Empty for a profile not installed yet.
@@ -185,90 +248,34 @@ def split-store-name []: string -> record {
   | first
 }
 
-# Clone the dotfiles and the project, and install their profiles.
+# Show what each install changed in both profiles, with versions.
 #
-# Dotfiles repo in home dir and project repo in work dir, each followed by
-# installing the profile from its flake: user from the dotfiles, project from
-# the project.
-def "main setup" [] {
-  # Cloned once it has a commit: a fetch that failed leaves .git without one,
-  # and the next run finishes it.
-  let has_dotfiles = (
-    do { git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
-  ) == 0
-  if ($env.YARD_DOTFILES_REPO? | is-not-empty) and not $has_dotfiles {
-    print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'
-    cd $home_dir
-    git init --initial-branch main
-    let set_remote = if 'origin' in (git remote | lines) { 'set-url' } else { 'add' }
-    git remote $set_remote origin $env.YARD_DOTFILES_REPO
-    git fetch
-    git checkout --track --force origin/main
-    git config status.showUntrackedFiles no
-    main install user
+# Packages added, removed or updated, and sizes. Generation by generation, as
+# far back as there are generations: `yard clean` deletes those replaced more
+# than 30 days ago, by default.
+def "main history" [] {
+  history project
+  history user
+}
+
+# Show what each install changed in the project profile.
+def "main history project" [] {
+  history project
+}
+
+# Show what each install changed in the user profile.
+def "main history user" [] {
+  history user
+}
+
+def history [profile: string] {
+  let dir = profile-dir $profile
+  if not ($dir | path exists) {
+    print --stderr $'No ($profile) profile yet: run `yard install ($profile)`.'
+    return
   }
-
-  let project_dir = project-dir
-  if not ($project_dir | path join '.git' | path exists) {
-    print $'Cloning project from ($env.YARD_PROJECT_REPO) into ($project_dir)'
-    cd $project_dir
-    git clone $env.YARD_PROJECT_REPO .
-    main install project
-  }
-}
-
-# Update the lock files of both flakes: project and user.
-#
-# Run `yard install` to set the profiles to them.
-def "main update" [] {
-  main update project
-  main update user
-}
-
-# Update the project flake's lock file.
-def "main update project" [] {
-  nix flake update --flake (project-dir)
-  print 'Run `yard install project` to apply it, and commit flake.lock.'
-}
-
-# Update the dotfiles flake's lock file, for user: coding agents and tools.
-def "main update user" [] {
-  if not ($user_flake | path join 'flake.nix' | path exists) {
-    error make {msg: $'No ($user_flake): run `yard setup`.'}
-  }
-  nix flake update --flake $user_flake
-  print ($'
-    Run `yard install user` to apply it, and commit and push
-    ($user_flake | path join flake.lock).
-    ' | str dedent)
-}
-
-# Install the project's profiles: project and user.
-#
-# Sets the Nix profiles to the flakes' packages of the same name: project from
-# the project's flake, user from the dotfiles'.
-def "main install" [] {
-  main install project
-  main install user
-}
-
-# Install project from the project's flake, if it's there.
-def "main install project" [] {
-  if ((project-dir) | path join 'flake.nix' | path exists) {
-    install-profile (profile-dir project) $'(project-dir)#project'
-  } else {
-    print --stderr $'No flake.nix in (project-dir), so no project profile: run `yard setup`.'
-  }
-}
-
-# Install user from the dotfiles' flake, if they have one.
-def "main install user" [] {
-  if ($user_flake | path join 'flake.nix' | path exists) {
-    install-profile (profile-dir user) $'($user_flake)#user'
-  } else if $env.CI? != 'true' {
-    # CI has no dotfiles, so no user profile, and nothing to report.
-    print --stderr $'No ($user_flake), so no user profile: run `yard setup`.'
-  }
+  print $'($profile):'
+  nix profile diff-closures --profile $dir
 }
 
 # Delete what no yard uses any more from /nix, and then unused store paths.
@@ -396,11 +403,4 @@ def unused-workspaces [since: datetime]: nothing -> table {
       or ($it.project == $env.YARD_PROJECT_NAME? and not ($it.directory | path exists))
     )
   }
-}
-
-# Set the profile to the flake output.
-def install-profile [profile: string, installable: string] {
-  mkdir ($profile | path dirname)
-  print $'Installing ($installable) into ($profile)'
-  nix build --no-link --profile $profile $installable
 }

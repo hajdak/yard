@@ -102,16 +102,6 @@ def init [] {
   ' | str dedent | save --force $sshd_config
 }
 
-# Link an SSH key from ~/share into ~/.ssh, unless a file of the user's own is
-# there, which a link would replace for good: ~/.ssh is in the home volume.
-def link-key [source: string, link: string] {
-  if ($link | path type) == 'file' {
-    print --stderr $'Keeping ($link): not linking it to ($source).'
-  } else {
-    ln -sfn $source $link
-  }
-}
-
 # Link the project's profiles, project and user, into packages_dir. The
 # profiles needn't exist yet.
 def link-profiles [] {
@@ -133,6 +123,16 @@ def mark-used [] {
   for name in [project user] {
     let profile = profile-dir $name
     if ($profile | path exists --no-symlink) { touch --no-deref $profile }
+  }
+}
+
+# Link an SSH key from ~/share into ~/.ssh, unless a file of the user's own is
+# there, which a link would replace for good: ~/.ssh is in the home volume.
+def link-key [source: string, link: string] {
+  if ($link | path type) == 'file' {
+    print --stderr $'Keeping ($link): not linking it to ($source).'
+  } else {
+    ln -sfn $source $link
   }
 }
 

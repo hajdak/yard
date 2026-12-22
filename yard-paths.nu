@@ -37,15 +37,15 @@ export const image_roots_dir = $roots_dir | path join 'images'
 # direnv/direnvrc).
 export const project_roots_dir = $roots_dir | path join 'projects'
 
-# The release of this yard's image, such as 1.2.3, or dev for a local build.
-export def image-release []: nothing -> string {
-  open --raw /etc/os-release | from dotenv | get VERSION_ID
-}
-
 # This image's root: its release, to read, and its version, which tells apart
 # local builds, all dev.
 export def image-root-name []: nothing -> string {
   $'(image-release)-(image-version)'
+}
+
+# The release of this yard's image, such as 1.2.3, or dev for a local build.
+export def image-release []: nothing -> string {
+  open --raw /etc/os-release | from dotenv | get VERSION_ID
 }
 
 export def image-version []: nothing -> string {
