@@ -614,7 +614,7 @@ Only what other programs look for at standard paths is outside it: `/etc`
 `environment`, CA certificates, `services`, `protocols`), `/bin/sh`,
 `/usr/bin/env`, `/usr/share/zoneinfo`, the loader, all generated, most of them
 links into `/yard/packages/image`, and Nu's
-`/usr/share/nushell/vendor/autoload/yard.nu`.
+`/usr/share/nushell/vendor/autoload/yard-shell.nu`.
 
 `/yard/flake.nix` and `flake.lock` are what the image package was built from,
 as `/etc/nixos` is for NixOS. Like the rest of the image they're fixed by the
@@ -696,7 +696,7 @@ and none of its store ends up in the image.
    `yard-start` to fill at every start, and lets `dev` add the profile
    links to `/yard/packages`, but not delete root's `image` link (mode
    `1775`). Nothing in the image depends on a project.
-4. The image copies in `yard.nu`, `direnv/` and, last, `yard-start` and
+4. The image copies in `yard-shell.nu`, `direnv/` and, last, `yard-start` and
    `yard`, so changing them rebuilds only those layers, not the image package.
 
 Each script runs at a different time: `yard-image` at the build, `yard-start`
@@ -757,9 +757,9 @@ entrypoint` writes it to `/etc/environment` too:
 - sshd passes it to SSH sessions with `SetEnv`;
 - tools such as Rex read `/etc/environment` for SSH remotes, and see only
   that and `PATH`;
-- Nu sessions read it with `yard.nu`, in Nu's vendor autoload directory, which
-  Nu loads after the user's config. It only adds the variables that aren't
-  set and the `PATH` entries that are missing, so a session with a cleared
+- Nu sessions read it with `yard-shell.nu`, in Nu's vendor autoload directory,
+  which Nu loads after the user's config. It only adds the variables that
+  aren't set and the `PATH` entries that are missing, so a session with a cleared
   environment gets them too, and one that set its own keeps them.
 
 #### PATH
@@ -854,9 +854,9 @@ and `user` are the same in every workspace, and their profiles are on `PATH`.
 nix-direnv caches each environment until the directory's `flake.nix` or
 `flake.lock` changes.
 
-In Nu, `yard.nu` adds a `pre_prompt` hook that runs `direnv export json`, as
-direnv's documentation does, rather than a hook on directory changes, so it
-also notices edits to `.envrc` or `flake.lock`. Variables direnv unsets are
+In Nu, `yard-shell.nu` adds a `pre_prompt` hook that runs `direnv export
+json`, as direnv's documentation does, rather than a hook on directory
+changes, so it also notices edits to `.envrc` or `flake.lock`. Variables direnv unsets are
 removed rather than set to null, and `PATH` stays a list.
 
 direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from

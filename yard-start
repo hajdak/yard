@@ -78,8 +78,8 @@ def init [] {
 
   # The container's environment, for what doesn't inherit it: sshd passes it
   # to SSH sessions with SetEnv, Nu sessions read /etc/environment (see
-  # yard.nu), and so do tools such as Rex for SSH remotes, which see only that
-  # and PATH. Nu keeps PATH as a list: joined, as other programs expect it.
+  # yard-shell.nu), and so do tools such as Rex for SSH remotes, which see only
+  # that and PATH. Nu keeps PATH as a list: joined, as other programs expect it.
   let session_env = $env
   | (select --optional YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO
       CONTAINER_HOST PATH NIX_CACHE_HOME NIX_LD NIX_LD_LIBRARY_PATH SSL_CERT_FILE
