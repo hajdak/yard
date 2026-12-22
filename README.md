@@ -397,14 +397,15 @@ below.
   without a restart can lose them: restart it. To keep a project's profiles
   anyway, start its yard once in a while.
 - It deletes old generations of every project's profiles, not only of the
-  container's own: those older than 30 days, or with `--all` all of them.
-  Current generations always stay.
+  container's own: those replaced more than 30 days ago, or with `--all` all of
+  them. Current generations always stay.
 - It deletes the worktrees' environments that no directory has loaded for 30
   days, and those of its own project's directories that are gone.
 - Then it deletes the store paths nothing uses any more.
 
-What `yard status` lists as last used more than 30 days ago, and not this
-yard's, is what `yard clean` would delete.
+Of the image versions and projects `yard status` lists, `yard clean` would
+delete those last used more than 30 days ago that aren't this yard's; of the
+worktree environments, all last loaded that long ago, this project's too.
 
 To delete something sooner, delete it in `/nix/var/nix/profiles/yard`, which
 has everything yard keeps in `/nix`, and run `yard clean`:
@@ -423,8 +424,8 @@ Caveats:
 - It sees what other containers' running Nix commands use, but not what their
   other processes use. `yard clean --all` can delete an old generation another
   project's container still runs a program from, such as sshd; restart that
-  container. Generations from the last 30 days, which plain `yard clean` keeps,
-  aren't affected.
+  container. Generations in use in the last 30 days, which plain `yard clean`
+  keeps, aren't affected.
 - A root outside `/nix`, such as a `result` link from `nix build`, is in a
   home volume other containers don't have, so their collection deletes what it
   keeps. Use `nix build --no-link`, or a profile.
@@ -556,7 +557,7 @@ podman build -t yard .
 It's `localhost/yard:latest`; name it as a project's `image:` to use it, or
 with a variable that defaults to a release, such as
 `${YARD_IMAGE:-ghcr.io/hajdak/yard:1.2.3}`, set to it only where you want the
-local build. A local build's version is `dev`.
+local build. A local build's release is `dev`.
 
 To update the image's tools, update the lock file first, then build:
 
@@ -774,10 +775,10 @@ still comes before the image's.
 All yards on a machine share the `yard-nix` volume, so a store path two
 projects use, such as the same nixpkgs' bash or JDK, is downloaded and stored
 once. Each project's profiles have a directory of their own,
-`/nix/var/nix/profiles/yard/projects/<project>`, and every container sees all of them. A
-new project's yard installs its own profiles, downloading only the store
-paths that aren't there yet. Two containers can install at the same time, as
-Nix locks the store. Nix's cache (`/nix/cache`, `NIX_CACHE_HOME`) is in the
+`/nix/var/nix/profiles/yard/projects/<project>`, and every container sees all
+of them. A new project's yard installs its own profiles, downloading only the
+store paths that aren't there yet. Two containers can install at the same
+time, as Nix locks the store. Nix's cache (`/nix/cache`, `NIX_CACHE_HOME`) is in the
 volume too, so evaluation results and downloaded flake sources are shared.
 
 Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
@@ -817,16 +818,16 @@ image's own `/nix`. So the image package, with Nu and what the base layout
 links to, must be in the shared `/nix` too. The entrypoint puts it there: Nix
 from `/yard/bin`, which needs nothing from `/nix`, runs `nix shell
 /yard/packages/image` with `/yard/nix` as its only substituter, which copies in
-what `/nix` lacks of the package, and then runs `yard entrypoint`. `/yard/nix` is
-the image's `/nix` again, under a path no volume hides, as hardlinks, so it
+what `/nix` lacks of the package, and then runs `yard entrypoint`. `/yard/nix`
+is the image's `/nix` again, under a path no volume hides, as hardlinks, so it
 takes no space. Without a volume, or with one that has the package, nothing
 is copied; that takes a moment. This works with any `/nix`: a named volume, a
 bind mount such as CI's, or none.
 
 The package's store path is the image's version: its hash, such as
-`b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever anything in
-`flake.nix` or `flake.lock` does, and stays the same otherwise, so two
-images built from the same flake have the same version and share it. Each
+`b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever `flake.nix` or
+`flake.lock` changes anything in the package, and stays the same otherwise, so
+two images built from the same flake have the same version and share it. Each
 version has its own root in `/nix/var/nix/profiles/yard/images`, which keeps
 it from `yard clean` until no yard has used it for 30 days. It's named by the
 release, `dev` for a local build, and the version, so two releases with the
@@ -863,9 +864,9 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
 - each directory's cache and GC roots are in the project's directory in
   `/nix/var/nix/profiles/yard/projects`, as `direnv/<path in ~/work>-<hash>`,
   such as `direnv/gym-docs-1c03e9aa` for `~/work/gym/docs`, not in its
-  `.direnv`: every project's yard shares `/nix`, but not homes, and would collect what a
-  root in another home keeps. They're per project, as homes of different
-  projects can have the same path. Each records its directory, so `yard
+  `.direnv`: every project's yard shares `/nix`, but not homes, and would
+  collect what a root in another home keeps. They're per project, as homes of
+  different projects can have the same path. Each records its directory, so `yard
   clean` can delete those whose directory is gone, and those no directory
   has loaded for 30 days.
 
@@ -883,8 +884,8 @@ A binary built for other distributions asks for the standard loader,
 `/lib/ld-linux-aarch64.so.1` or `/lib64/ld-linux-x86-64.so.2`. There, the
 image links nix-ld, which runs it with glibc's loader and the libraries in
 `/yard/packages/image/share/nix-ld/lib` (`NIX_LD`, `NIX_LD_LIBRARY_PATH`),
-laid out as NixOS's `programs.nix-ld` does: libstdc++, zlib and OpenSSL. Those are
-already in the image for its own tools, so they cost only links.
+laid out as NixOS's `programs.nix-ld` does: libstdc++, zlib and OpenSSL. Those
+are already in the image for its own tools, so they cost only links.
 
 ### Terminals and time zones
 

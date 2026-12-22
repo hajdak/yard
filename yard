@@ -263,8 +263,8 @@ def "main list worktrees" []: nothing -> table {
 # Show what each install changed in both profiles, with versions.
 #
 # Packages added, removed or updated, and sizes. Generation by generation, as
-# far back as there are generations: `yard clean` deletes those older than 30
-# days.
+# far back as there are generations: `yard clean` deletes those replaced more
+# than 30 days ago, by default.
 def "main history" [] {
   history project
   history user
@@ -313,7 +313,7 @@ def store-packages []: list<string> -> table {
     {
       name: $package.name
       version: $package.version
-      outputs: ($package.items.output | where $it != '' | str join ', ')
+      outputs: ($package.items.output | compact --empty | str join ', ')
     }
   }
   | sort-by name
@@ -343,14 +343,17 @@ def "main sshd" [] {
 # installing the profile from its flake: user from the dotfiles, project from
 # the project.
 def "main setup" [] {
-  if (
-    ($env.YARD_DOTFILES_REPO? | is-not-empty)
-    and not ($home_dir | path join '.git' | path exists)
-  ) {
+  # Cloned once it has a commit: a fetch that failed leaves .git without one,
+  # and the next run finishes it.
+  let has_dotfiles = (
+    do { ^git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
+  ) == 0
+  if ($env.YARD_DOTFILES_REPO? | is-not-empty) and not $has_dotfiles {
     print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'
     cd $home_dir
     git init --initial-branch main
-    git remote add origin $env.YARD_DOTFILES_REPO
+    let set_remote = if 'origin' in (git remote | lines) { 'set-url' } else { 'add' }
+    git remote $set_remote origin $env.YARD_DOTFILES_REPO
     git fetch
     git checkout --track --force origin/main
     git config status.showUntrackedFiles no
@@ -402,12 +405,18 @@ def link-profiles [] {
 
 # Mark this yard's image version and project as used, for `yard clean`, which
 # deletes those no yard has used for a while: make the version's root anew, so
-# its time is now, and touch the project's directory.
+# its time is now, and touch the project's profiles, the links themselves, not
+# their generations, whose time says when they were installed. The directory's
+# time counts only while it has no profiles (see projects).
 def mark-used [] {
   mkdir $image_roots_dir
   ln -sfn (image-store-path) ($image_roots_dir | path join (image-root-name))
   mkdir (project-roots-dir)
   touch (project-roots-dir)
+  for name in [project user] {
+    let profile = profile-dir $name
+    if ($profile | path exists --no-symlink) { ^touch -h $profile }
+  }
 }
 
 # Install the project's profiles: project and user.
@@ -438,21 +447,19 @@ def "main install user" [] {
   }
 }
 
-# How long an image version or a project's profiles stay in /nix after a yard
-# last used them, and old profile generations after they were replaced.
-
 # Delete what no yard uses any more from /nix, and then unused store paths.
 #
 # Image versions and projects' profiles no yard has started for 30 days (or
 # --days), except this yard's own, worktrees' environments no directory has
-# loaded for as long, or whose directory in this project is gone, and old
-# profile generations older than that, or with --all all of them. The current
-# generations always stay.
+# loaded for as long, or whose directory in this project is gone, and profile
+# generations replaced longer ago than that, or with --all all old ones. The
+# current generations always stay.
 def "main clean" [
   --days: int = 30 # Keep what was used in the last this many days
   --all # Delete all old generations, not only the older ones
 ] {
-  if $days < 0 { error make {msg: '--days must not be negative'} }
+  # Nix takes no less, and would fail only after the roots are deleted.
+  if $days < 1 { error make {msg: '--days must be at least 1'} }
   let unused_since = (date now) - ($days * 1day)
   print --stderr ($"
     If /nix is shared by other projects' yards, as the yard-nix volume is,
@@ -507,21 +514,23 @@ def versions []: nothing -> table {
 }
 
 # The projects with profiles in /nix: when a yard last used each, which
-# profiles it has, and whether it's this yard's.
+# profiles it has, and whether it's this yard's. Last used is the time of its
+# profile links, not of its directory, which deleting an old generation
+# changes too; without profiles there are none to delete.
 def projects []: nothing -> table {
   if not ($project_roots_dir | path exists) { return [] }
   ls --long --all $project_roots_dir
   | where type == dir
   | each {|dir|
     let name = $dir.name | path basename
+    let profiles = ls --long --all $dir.name
+    | where type == symlink and $it.name !~ '-\d+-link$'
     {
       project: $name
-      'last used': $dir.modified
-      profiles: (
-        ls --all $dir.name
-        | where type == symlink and $it.name !~ '-\d+-link$'
-        | get name | path basename | str join ", "
+      'last used': (
+        if ($profiles | is-empty) { $dir.modified } else { $profiles.modified | sort | last }
       )
+      profiles: ($profiles | each { $in.name | path basename } | str join ', ')
       'this yard': ($name == $env.YARD_PROJECT_NAME?)
     }
   }
