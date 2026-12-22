@@ -177,7 +177,7 @@ def "main status" [] {
 
   print 'Profiles:'
   print ([project user] | each {|name| profile-status $name } | table)
-  print 'Image versions in /nix:'
+  print 'Images in /nix:'
   print (versions | table)
   print 'Projects in /nix:'
   print (projects | table)
