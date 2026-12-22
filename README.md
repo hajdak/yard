@@ -27,7 +27,7 @@ Highlights:
   volume, so what two projects use is downloaded and stored once.
 - **Long-running.** Two volumes keep the home and the store across restarts
   and image upgrades.
-- **An environment per worktree.** Each checkout and worktree gets the tools
+- **An environment per workspace.** Each checkout and worktree gets the tools
   its own `flake.lock` pins, with direnv, in shells, editors and agents.
 - **Same setup locally and on CI.** CI runs the same image, the same start and
   the same lock files, with `/nix` cached between runs: a tool that works
@@ -91,7 +91,7 @@ rest in files at its root:
   repository, the volumes and the SSH port.
 - `flake.nix` and `flake.lock`: the `project` package, with the project's
   SDKs, and `devShells.default`, a dev shell with the same packages, for
-  [worktree environments](#worktrees): one list for both. The tools every
+  [workspace environments](#workspaces): one list for both. The tools every
   yard needs, sshd included, are in the image.
 - `.envrc`: `use flake`, the dev shell for direnv.
 - `.devcontainer.json`: for Dev Container clients, pointing at the `yard`
@@ -285,7 +285,7 @@ cache lacks. Without it, the agents are built from source.
 - the image versions in `/nix`, their release, when a yard last used each and
   whether it's this yard's;
 - the projects in `/nix`, when their yard last started, and their profiles;
-- the worktrees' environments in `/nix`, of every project, and when each was
+- the workspaces' environments in `/nix`, of every project, and when each was
   last loaded.
 
 `yard list` shows the packages of the image and of both profiles, with their
@@ -297,7 +297,7 @@ install. To find one:
 yard list | find git
 ```
 
-`yard list worktrees` shows the [worktrees'](#worktrees) environments, of
+`yard list workspaces` shows the [workspaces'](#workspaces) environments, of
 every project: each directory, when it was last loaded, and its dev shell's
 packages, with their versions.
 
@@ -312,31 +312,34 @@ nix profile rollback --profile /nix/var/nix/profiles/yard/projects/<project>/<na
 `cat /etc/os-release` shows the release too, as `VERSION_ID`, and the image's
 version as `BUILD_ID`.
 
-### Worktrees
+### Workspaces
+
+A workspace is a directory in `~/work` with an `.envrc`, such as a project's
+main checkout or a worktree.
 
 The `project` profile is what the main checkout, `~/work/<project>`, pins:
 it's on `PATH` everywhere. A worktree on another branch can pin other tools
-in its own `flake.lock`, so each checkout and worktree under `~/work` also
-gets its own environment, from its project flake's dev shell. Entering the
-directory loads the shell's tools in front of `PATH`, and the variables its
-packages set, such as `JAVA_HOME` or `PKG_CONFIG_PATH`; leaving it unloads
-them. Only the first time takes a moment, and again after the directory's
-`flake.nix` or `flake.lock` changes. A new worktree needs no `direnv allow`.
-Outside `~/work`, direnv loads nothing, even after `direnv allow`.
+in its own `flake.lock`, so each workspace also gets its own environment, from
+its project flake's dev shell. Entering the directory loads the shell's tools
+in front of `PATH`, and the variables its packages set, such as `JAVA_HOME` or
+`PKG_CONFIG_PATH`; leaving it unloads them. Only the first time takes a
+moment, and again after the directory's `flake.nix` or `flake.lock` changes. A
+new worktree needs no `direnv allow`. Outside `~/work`, direnv
+loads nothing, even after `direnv allow`.
 
-How each tool gets a worktree's environment:
+How each tool gets a workspace's environment:
 
 - Interactive Nu, over SSH or in Rex: automatically, before each prompt.
 - Zed over SSH: its own direnv support, with `"load_direnv": "direct"` in its
   settings.
 - VS Code and other Dev Container clients: a direnv extension.
-- Coding agents: start them from a shell in the worktree; they inherit its
+- Coding agents: start them from a shell in the workspace; they inherit its
   environment, and so do the commands they run. One agent per worktree.
 - Other commands: `direnv exec <directory> <command>`.
 
 Everything else, such as non-interactive SSH commands, has the profiles.
 
-`yard list worktrees` shows every worktree's environment, as it was last
+`yard list workspaces` shows every workspace's environment, as it was last
 loaded, with its packages.
 
 ### Running containers
@@ -399,13 +402,13 @@ below.
 - It deletes old generations of every project's profiles, not only of the
   container's own: those replaced more than 30 days ago, or with `--all` all of
   them. Current generations always stay.
-- It deletes the worktrees' environments that no directory has loaded for 30
+- It deletes the workspaces' environments that haven't been loaded for 30
   days, and those of its own project's directories that are gone.
 - Then it deletes the store paths nothing uses any more.
 
 Of the image versions and projects `yard status` lists, `yard clean` would
 delete those last used more than 30 days ago that aren't this yard's; of the
-worktree environments, all last loaded that long ago, this project's too.
+workspaces, all last loaded that long ago, this project's too.
 
 To delete something sooner, delete it in `/nix/var/nix/profiles/yard`, which
 has everything yard keeps in `/nix`, and run `yard clean`:
@@ -414,7 +417,7 @@ has everything yard keeps in `/nix`, and run `yard clean`:
 |---|---|
 | an image version | `images/<release>-<version>` |
 | a project's profiles and environments | `projects/<project>` |
-| a worktree's environment | `projects/<project>/direnv/<path in ~/work>-<hash>` |
+| a workspace's environment, not its files | `projects/<project>/workspaces/<path in ~/work>-<hash>` |
 
 Store paths something else uses stay. A running yard needs its image version
 and its profiles: they come back when it restarts.
@@ -432,7 +435,7 @@ Caveats:
 
 ### Starting over
 
-To start a project's profiles and worktree environments over, remove its
+To start a project's profiles and workspace environments over, remove its
 directory in the shared volume, from its yard, and restart the container,
 which installs the profiles again; direnv makes the environments again:
 
@@ -519,7 +522,7 @@ it as CI does.
 | `yard update [project\|user]` | Update the flakes' lock files |
 | `yard status` | The state of this yard and of the shared `/nix` |
 | `yard list [image\|project\|user]` | Installed packages, with versions |
-| `yard list worktrees` | The worktrees' environments, with their packages |
+| `yard list workspaces` | The workspaces' environments, with their packages |
 | `yard history [project\|user]` | What each install changed |
 | `yard clean [--days N] [--all]` | Delete from `/nix` what no yard has used for 30 days, or `N` |
 | `yard entrypoint`, `yard sshd` | Run by the image at start |
@@ -597,7 +600,7 @@ state of a yard at a glance:
 ```
 /yard/
 ├── bin/                # Nix, statically linked, and the yard scripts
-├── direnv/             # direnv's configuration, for worktree environments
+├── direnv/             # direnv's configuration, for workspace environments
 ├── flake.nix           # this repository's, what the image package is built from
 ├── flake.lock
 ├── nix/                # the image's /nix again, as hardlinks
@@ -778,8 +781,9 @@ once. Each project's profiles have a directory of their own,
 `/nix/var/nix/profiles/yard/projects/<project>`, and every container sees all
 of them. A new project's yard installs its own profiles, downloading only the
 store paths that aren't there yet. Two containers can install at the same
-time, as Nix locks the store. Nix's cache (`/nix/cache`, `NIX_CACHE_HOME`) is in the
-volume too, so evaluation results and downloaded flake sources are shared.
+time, as Nix locks the store. Nix's cache (`/nix/cache`, `NIX_CACHE_HOME`) is
+in the volume too, so evaluation results and downloaded flake sources are
+shared.
 
 Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
 `/nix`.
@@ -787,7 +791,7 @@ Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
 Garbage collection is shared too, so it's left to `yard clean`, run by hand.
 Every root that keeps something must be in `/nix`, which all yards see: a
 root in a home volume, which other yards don't see, wouldn't keep anything
-from their collection. So profiles, image versions and direnv's environments
+from their collection. So profiles, image versions and workspaces' environments
 all have their roots in one directory in `/nix`, and each has a time saying
 when a yard last used it, which `yard clean` deletes it by:
 
@@ -801,7 +805,7 @@ when a yard last used it, which `yard clean` deletes it by:
         ├── project-<n>-link       → /nix/store/<hash>-yard-project
         ├── user                   → user-<n>-link
         ├── user-<n>-link          → /nix/store/<hash>-yard-user
-        └── direnv/
+        └── workspaces/
             └── <path in ~/work>-<hash>/
 ```
 
@@ -839,13 +843,13 @@ own Nix, Nu, tools and `/bin/sh`, and an image never changes what another
 yard runs. Nix's store database is shared, so the versions' Nix must agree on
 its format, as any Nix releases close to each other do.
 
-### Worktree environments
+### Workspace environments
 
-Each checkout's environment is its project flake's dev shell, loaded with
+Each workspace's environment is its project flake's dev shell, loaded with
 [direnv](https://direnv.net) and
 [nix-direnv](https://github.com/nix-community/nix-direnv), from the
 project's `.envrc`, `use flake`. Only the project has a dev shell: the image
-and `user` are the same in every worktree, and their profiles are on `PATH`.
+and `user` are the same in every workspace, and their profiles are on `PATH`.
 nix-direnv caches each environment until the directory's `flake.nix` or
 `flake.lock` changes.
 
@@ -861,16 +865,17 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
   `direnv allow`;
 - outside `~/work`, `direnvrc` stops before the `.envrc` runs, even after
   `direnv allow`;
-- each directory's cache and GC roots are in the project's directory in
-  `/nix/var/nix/profiles/yard/projects`, as `direnv/<path in ~/work>-<hash>`,
-  such as `direnv/gym-docs-1c03e9aa` for `~/work/gym/docs`, not in its
-  `.direnv`: every project's yard shares `/nix`, but not homes, and would
+- each workspace's cache and GC roots are in the project's directory in
+  `/nix/var/nix/profiles/yard/projects`, as
+  `workspaces/<path in ~/work>-<hash>`, such as
+  `workspaces/gym-docs-1c03e9aa` for `~/work/gym/docs`, not in its `.direnv`:
+  every project's yard shares `/nix`, but not homes, and would
   collect what a root in another home keeps. They're per project, as homes of
-  different projects can have the same path. Each records its directory, so `yard
-  clean` can delete those whose directory is gone, and those no directory
+  different projects can have the same path. Each records its directory, so
+  `yard clean` can delete those whose directory is gone, and those no directory
   has loaded for 30 days.
 
-`yard list worktrees` reads the same directories. A directory's packages are
+`yard list workspaces` reads the same directories. A directory's packages are
 the `nativeBuildInputs` of nix-direnv's cached environment: the dev shell's
 `packages`, without what the standard environment adds to `PATH`.
 

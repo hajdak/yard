@@ -1,5 +1,5 @@
 # Yard's setup of interactive Nu sessions: the container's environment, and
-# each worktree's from its project flake's dev shell.
+# each workspace's from its project flake's dev shell.
 #
 # A vendor autoload file: Nu loads it only in interactive sessions (not for
 # `nu -c` or scripts), after the user's config.
@@ -20,7 +20,7 @@ do --env {
   | append $path
 }
 
-# Each worktree's environment, from its project flake's dev shell (`use flake`
+# Each workspace's environment, from its project flake's dev shell (`use flake`
 # in its .envrc): before each prompt, direnv loads it in a directory that has
 # one, and unloads it on leaving. It reports what changed as JSON: null for a
 # variable to unset, and PATH as one string.

@@ -1,5 +1,5 @@
 # direnv's configuration in a yard (DIRENV_CONFIG=/yard/direnv), for each
-# worktree's environment from its project flake's dev shell (`use flake` in its
+# workspace's environment from its project flake's dev shell (`use flake` in its
 # .envrc). See README.md.
 
 [global]

@@ -90,7 +90,7 @@
               gitMinimal # Without Perl, Python, docs and send-email/svn/p4
               openssh
 
-              # Each worktree's environment, with yard's configuration in
+              # Each workspace's environment, with yard's configuration in
               # /yard/direnv (see README.md).
               direnv
               # nix-direnv uses the Nix on PATH, /yard/bin/nix. Its fallback,

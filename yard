@@ -30,8 +30,9 @@ const roots_dir = '/nix/var/nix/profiles/yard'
 const image_roots_dir = $roots_dir | path join 'images'
 
 # A directory for each project: its profiles, project and user, with their
-# generations, and in direnv/ the cache and GC roots of each directory's
-# environment (see direnv/direnvrc).
+# generations, and in workspaces/ the cache and GC roots of the environment
+# of each workspace, a directory in ~/work with an .envrc (see
+# direnv/direnvrc).
 const project_roots_dir = $roots_dir | path join 'projects'
 
 # The release of this yard's image, such as 1.2.3, or dev for a local build.
@@ -158,7 +159,7 @@ def link-key [source: string, link: string] {
 
 # Show the state of this yard, and of the /nix it shares with other yards.
 #
-# Image versions, projects' profiles and worktrees' environments, and when a
+# Image versions, projects' profiles and workspaces' environments, and when a
 # yard last used them (`yard clean` deletes those unused for 30 days, by
 # default).
 def "main status" [] {
@@ -180,10 +181,10 @@ def "main status" [] {
   print (versions | table)
   print 'Projects in /nix:'
   print (projects | table)
-  print 'Worktree environments in /nix:'
+  print 'Workspaces in /nix:'
   print (
-    direnv-layouts
-    | each {|layout| {project: $layout.project, directory: $layout.directory, 'last loaded': $layout.'last used'} }
+    workspaces
+    | each {|it| {project: $it.project, directory: $it.directory, 'last loaded': $it.'last used'} }
     | sort-by project directory
     | table
   )
@@ -227,18 +228,18 @@ def "main list user" []: nothing -> table {
   packages user
 }
 
-# List the worktrees' environments, of every project, with their packages.
+# List the workspaces' environments, of every project, with their packages.
 #
 # Each directory's dev shell, as direnv last loaded it: its packages, the dev
 # shell's own, with their versions, a row each. `yard clean` deletes those no
 # directory has loaded for 30 days, by default.
-def "main list worktrees" []: nothing -> table {
-  direnv-layouts
-  | each {|layout|
+def "main list workspaces" []: nothing -> table {
+  workspaces
+  | each {|workspace|
     # nix-direnv's cached environment: nativeBuildInputs is the dev shell's
     # package list, without what the standard environment adds. None if its
     # first load failed.
-    let rc = glob ($layout.layout | path join 'flake-profile-*.rc') | get 0?
+    let rc = glob ($workspace.root | path join 'flake-profile-*.rc') | get 0?
     let packages = if $rc == null { [] } else {
       open --raw $rc
       | lines
@@ -252,7 +253,7 @@ def "main list worktrees" []: nothing -> table {
     }
     $packages
     | each {|package|
-      {project: $layout.project, directory: $layout.directory, 'last loaded': $layout.'last used'}
+      {project: $workspace.project, directory: $workspace.directory, 'last loaded': $workspace.'last used'}
       | merge $package
     }
   }
@@ -450,10 +451,10 @@ def "main install user" [] {
 # Delete what no yard uses any more from /nix, and then unused store paths.
 #
 # Image versions and projects' profiles no yard has started for 30 days (or
-# --days), except this yard's own, worktrees' environments no directory has
-# loaded for as long, or whose directory in this project is gone, and profile
-# generations replaced longer ago than that, or with --all all old ones. The
-# current generations always stay.
+# --days), except this yard's own, workspaces' environments not loaded for as
+# long, or whose directory in this project is gone, and profile generations
+# replaced longer ago than that, or with --all all old ones. The current
+# generations always stay.
 def "main clean" [
   --days: int = 30 # Keep what was used in the last this many days
   --all # Delete all old generations, not only the older ones
@@ -482,9 +483,9 @@ def "main clean" [
     print $'Deleting the profiles and environments of ($project.project), last used ($project."last used")'
     rm --recursive ($project_roots_dir | path join $project.project)
   }
-  for layout in (unused-direnv-layouts $unused_since) {
-    print $'Deleting the environment of ($layout.directory) in ($layout.project), last loaded ($layout."last used")'
-    rm --recursive $layout.layout
+  for workspace in (unused-workspaces $unused_since) {
+    print $'Deleting the environment of ($workspace.directory) in ($workspace.project), last loaded ($workspace."last used")'
+    rm --recursive $workspace.root
   }
 
   if $all {
@@ -541,28 +542,28 @@ def unused-versions [since: datetime]: nothing -> table {
   versions | where {|v| not $v.'this yard' and $v.'last used' < $since }
 }
 
-# Every directory's direnv environment, of every project: its directory, and
-# when direnv last loaded it, the time of the directory file it writes then
-# (see direnv/direnvrc).
-def direnv-layouts []: nothing -> table {
+# Every workspace with an environment, of every project: its directory, the
+# root of its environment, and when direnv last loaded that, the time of the
+# directory file it writes then (see direnv/direnvrc).
+def workspaces []: nothing -> table {
   if not ($project_roots_dir | path exists) { return [] }
-  glob ($project_roots_dir | path join '*/direnv/*/directory')
+  glob ($project_roots_dir | path join '*/workspaces/*/directory')
   | each {|marker|
-    let layout = $marker | path dirname
+    let root = $marker | path dirname
     {
-      layout: $layout
-      project: ($layout | path dirname --num-levels 2 | path basename)
+      root: $root
+      project: ($root | path dirname --num-levels 2 | path basename)
       directory: (open --raw $marker | str trim)
       'last used': (ls --long $marker | get 0.modified)
     }
   }
 }
 
-# The direnv environments no directory has loaded since then, and those of
-# this project's directories that are gone. Other projects' directories are in
+# The workspaces whose environment hasn't been loaded since then, and those of
+# this project whose directory is gone. Other projects' directories are in
 # homes this yard doesn't have: only their time counts.
-def unused-direnv-layouts [since: datetime]: nothing -> table {
-  direnv-layouts
+def unused-workspaces [since: datetime]: nothing -> table {
+  workspaces
   | where {|it|
     (
       $it.'last used' < $since

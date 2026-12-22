@@ -2,7 +2,7 @@
 # direnv's library in a yard (DIRENV_CONFIG=/yard/direnv), loaded before each
 # .envrc.
 
-# Only in checkouts and worktrees, the directories in ~/work: elsewhere, even
+# Only in workspaces, directories in ~/work with an .envrc: elsewhere, even
 # after `direnv allow`, no .envrc runs. The path is also in direnv.toml.
 case "$PWD" in
   /home/dev/work/?*) ;;
@@ -30,7 +30,7 @@ direnv_layout_dir() {
   name="${PWD#/home/dev/work/}"
   name="${name//\//-}"
   hash="$(printf '%s' "$PWD" | sha1sum | cut -c1-8)"
-  dir="/nix/var/nix/profiles/yard/projects/${YARD_PROJECT_NAME:-none}/direnv/${name:0:60}-$hash"
+  dir="/nix/var/nix/profiles/yard/projects/${YARD_PROJECT_NAME:-none}/workspaces/${name:0:60}-$hash"
   mkdir -p "$dir" && printf '%s\n' "$PWD" >"$dir/directory"
   printf '%s\n' "$dir"
 }
