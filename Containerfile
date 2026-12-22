@@ -38,7 +38,7 @@ RUN image=$(nix build --no-update-lock-file --no-link \
 
 # The yard image, the same for every project, on an empty one: everything in
 # it comes from the image package, /yard/packages/image. The project is named
-# when the container starts, by its environment (see `yard entrypoint`):
+# when the container starts, by its environment (see yard-start):
 # YARD_PROJECT_NAME, YARD_PROJECT_REPO and YARD_DOTFILES_REPO.
 FROM scratch AS image
 
@@ -60,7 +60,7 @@ ENV TERMINFO_DIRS=/yard/packages/image/share/terminfo
 ENV DIRENV_CONFIG=/yard/direnv
 
 # Everything yard adds is in /yard (see README.md): in /yard/packages, links to
-# the project's profiles, which `yard entrypoint` makes, and to the image
+# the project's profiles, which `yard-start` makes, and to the image
 # package, and in /yard/bin, Nix and the yard scripts. Then /usr/bin and /bin,
 # with only the links `yard-image provision` makes into the image package. Each
 # line goes in front: project first, so its pinned SDKs are the ones CI has
@@ -86,6 +86,7 @@ COPY --from=bootstrap /out/yard /yard
 # in exec form. YARD_VERSION is the release's version, such as 1.2.3, which
 # the release workflow passes; dev for a local build. Declared here, so a new
 # version reruns only this and what follows, not the image package's layers.
+COPY --chmod=644 yard-paths.nu /yard/bin/
 COPY --chmod=755 yard-image /yard/bin/
 ARG YARD_VERSION=dev
 RUN ["yard-image", "provision"]
@@ -96,14 +97,14 @@ COPY direnv/ /yard/direnv/
 USER dev
 WORKDIR /home/dev
 
-# Last, as it changes most often.
-COPY --chmod=755 yard /yard/bin/
+# Last, as they change most often.
+COPY --chmod=755 yard yard-start /yard/bin/
 # Copies what a /nix volume lacks of the image package from /yard/nix, which
-# takes a moment if it has it all, and runs `yard entrypoint` with it. Exec
-# form, without a shell: there's none before the copy. Only for this copy,
+# takes a moment if it has it all, and runs `yard-start entrypoint` with it.
+# Exec form, without a shell: there's none before the copy. Only for this copy,
 # /yard/nix is the only source, and unsigned paths are accepted from it.
 ENTRYPOINT ["/yard/bin/nix", "shell", \
     "--option", "substituters", "local?root=/yard", \
     "--option", "require-sigs", "false", \
-    "/yard/packages/image", "--command", "yard", "entrypoint"]
-CMD ["yard", "sshd"]
+    "/yard/packages/image", "--command", "yard-start", "entrypoint"]
+CMD ["yard-start", "sshd"]

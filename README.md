@@ -525,7 +525,6 @@ it as CI does.
 | `yard list workspaces` | The workspaces' environments, with their packages |
 | `yard history [project\|user]` | What each install changed |
 | `yard clean [--days N] [--all]` | Delete from `/nix` what no yard has used for 30 days, or `N` |
-| `yard entrypoint`, `yard sshd` | Run by the image at start |
 
 `yard --help` and `yard <command> --help` show more.
 
@@ -642,7 +641,7 @@ project pins its own versions, and the store keeps once what projects share.
 project, as every project's yard shares one `/nix` (see [One Nix store for all
 projects](#one-nix-store-for-all-projects)). The image doesn't know the
 project, so `PATH` has them through links at the same path in every yard,
-`/yard/packages/{project,user}`, which `yard entrypoint` points at the
+`/yard/packages/{project,user}`, which `yard-start` points at the
 project's at every start. Each flake's `flake.lock` pins nixpkgs, so every
 machine and CI run gets the same versions.
 
@@ -684,7 +683,8 @@ and none of its store ends up in the image.
    the same store again, as hardlinks.
 2. The image starts from `scratch` and copies in `/nix` and `/yard/nix`, in
    one layer, so they take the space of one, owned by `dev`; then `/yard`,
-   with Nix, `flake.nix` and `flake.lock`, and the `yard-image` script.
+   with Nix, `flake.nix` and `flake.lock`, and the `yard-image` script with
+   `yard-paths.nu`, which it needs.
 3. `yard-image provision` runs as root with Nu from `/yard/packages/image`,
    in exec form, as there is no shell before it. It writes `/etc/passwd`,
    `/etc/group` with `dev` and `/etc/nsswitch.conf` first, so what follows can
@@ -693,15 +693,16 @@ and none of its store ends up in the image.
    `/etc/services`, `/etc/protocols`, `/usr/share/zoneinfo`), creates `/tmp`,
    `/root` and `dev`'s directories, and writes `/etc/os-release` and
    `/etc/nix/nix.conf`. It creates `/etc/environment`, owned by `dev`, for
-   `yard entrypoint` to fill at every start, and lets `dev` add the profile
+   `yard-start` to fill at every start, and lets `dev` add the profile
    links to `/yard/packages`, but not delete root's `image` link (mode
    `1775`). Nothing in the image depends on a project.
-4. The image copies in `yard.nu`, `direnv/` and, last, the `yard` script, so
-   changing them rebuilds only those layers, not the image package.
+4. The image copies in `yard.nu`, `direnv/` and, last, `yard-start` and
+   `yard`, so changing them rebuilds only those layers, not the image package.
 
-`yard-image` holds what the build runs, `provision`, and the paths both
-scripts share; `yard` everything the container runs. Both run on Nu from
-`/yard/packages/image`, which is also `dev`'s login shell.
+Each script runs at a different time: `yard-image` at the build, `yard-start`
+when a container starts, and `yard` when you use it. They share the paths in
+`yard-paths.nu`, and run on Nu from `/yard/packages/image`, which is also
+`dev`'s login shell.
 
 `/etc/os-release` names the OS `yard`, not NixOS nor like any distribution:
 tools that see those look for what a yard doesn't have, such as
@@ -724,10 +725,10 @@ with a musl toolchain for an hour or more.
 
 ### Container start
 
-The entrypoint, `nix shell /yard/packages/image --command yard entrypoint`,
-first copies what `/nix` lacks of the image package (see [Image
-versions](#image-versions)). Then `yard entrypoint` sets the container up
-for its project, from its environment:
+The entrypoint, `nix shell /yard/packages/image --command yard-start
+entrypoint`, first copies what `/nix` lacks of the image package (see [Image
+versions](#image-versions)). Then `yard-start entrypoint` sets the container
+up for its project, from its environment:
 
 1. creates `~/work/<project>`;
 2. links `project` and `user` in `/yard/packages` to the project's profiles;
@@ -738,8 +739,8 @@ for its project, from its environment:
    and creates sshd's host key in the home volume, once, so the yard keeps its
    identity across image rebuilds;
 6. writes `/etc/environment` and sshd's configuration;
-7. runs the image's command, `yard sshd`, sshd in the foreground, as `dev` on
-   port 2222.
+7. runs the image's command, `yard-start sshd`, sshd in the foreground, as
+   `dev` on port 2222.
 
 The install comes before sshd starts, so connections wait for it rather than
 getting a session with the profiles of before. The `YARD_*` variables are
@@ -822,9 +823,9 @@ image's own `/nix`. So the image package, with Nu and what the base layout
 links to, must be in the shared `/nix` too. The entrypoint puts it there: Nix
 from `/yard/bin`, which needs nothing from `/nix`, runs `nix shell
 /yard/packages/image` with `/yard/nix` as its only substituter, which copies in
-what `/nix` lacks of the package, and then runs `yard entrypoint`. `/yard/nix`
-is the image's `/nix` again, under a path no volume hides, as hardlinks, so it
-takes no space. Without a volume, or with one that has the package, nothing
+what `/nix` lacks of the package, and then runs `yard-start entrypoint`.
+`/yard/nix` is the image's `/nix` again, under a path no volume hides, as
+hardlinks, so it takes no space. Without a volume, or with one that has the package, nothing
 is copied; that takes a moment. This works with any `/nix`: a named volume, a
 bind mount such as CI's, or none.
 

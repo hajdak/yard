@@ -4,10 +4,10 @@
 # A vendor autoload file: Nu loads it only in interactive sessions (not for
 # `nu -c` or scripts), after the user's config.
 
-# The container's environment, from /etc/environment, which `yard entrypoint`
-# writes at every start, for sessions that don't inherit it. SSH sessions get
-# it with sshd's SetEnv and `podman exec` ones from the container, but not,
-# say, one started with a cleared environment. As it's loaded after the
+# The container's environment, from /etc/environment, which `yard-start
+# entrypoint` writes at every start, for sessions that don't inherit it. SSH
+# sessions get it with sshd's SetEnv and `podman exec` ones from the container,
+# but not, say, one started with a cleared environment. As it's loaded after the
 # user's config, it only adds: the variables that aren't set, and the PATH
 # entries that are missing, in front, keeping the order of those that are
 # there.

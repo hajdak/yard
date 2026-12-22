@@ -3,38 +3,21 @@
 # runs before that exists.
 
 use std-rfc/str
+use ./yard-paths.nu *
 
-# Build-time part of yard: provisioning the image, and the paths the runtime
-# script, yard, shares with it. Kept apart from yard, so changing that doesn't
-# invalidate the image layers that run this.
+# Build-time part of yard: provisioning the image. Kept apart from what the
+# container runs, yard-start and yard, so changing those doesn't invalidate the
+# image layers that run this.
 
 def main [] {
   help main
 }
 
-export const home_dir = '/home/dev'
-export const work_dir = $home_dir | path join 'work'
-
-# Everything yard adds to the image, in one place to look at.
-export const yard_dir = '/yard'
-
-# Links to what a yard's tools come from: the image package, and the project's
-# profiles, project and user. At the same path in every yard, so PATH doesn't
-# depend on the project: the image is the same for every project, which is
-# named only when its container starts. Outside /nix, which every yard shares,
-# and outside home, a volume.
-export const packages_dir = $yard_dir | path join 'packages'
-
-# The image package, everything the image is made of, Nu included, but Nix,
-# which is in /yard/bin: a link to its store path. Its hash is the image's
-# version.
-export const image_link = $packages_dir | path join 'image'
-
 # Provision the image: the base layout, dev, /etc/nix/nix.conf.
 #
 # Runs as root, on an empty image with only /nix and /yard, with Nu from the
 # image package. The base layout links into /yard/packages/image. Nothing about
-# a project: that's named when the container starts (see `yard entrypoint`).
+# a project: that's named when the container starts (see yard-start).
 def "main provision" [] {
   # root, dev and their groups, first, so what follows can name them, and
   # where to look them up. dev's shell is Nu from the image package. `*`
@@ -114,8 +97,8 @@ def "main provision" [] {
   # following dev's links.
   install -d -o root -g dev -m 1775 $packages_dir
 
-  # The container's environment, for what doesn't inherit it: `yard entrypoint`
-  # writes it at every start, as dev, so it's dev's.
+  # The container's environment, for what doesn't inherit it: `yard-start
+  # entrypoint` writes it at every start, as dev, so it's dev's.
   install -o dev -g dev -m 644 /dev/null /etc/environment
 
   # Single-quoted: no apostrophes in its comments.
