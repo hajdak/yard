@@ -16,9 +16,9 @@ without volumes:
 ```sh
 nu -c 'nu-check --debug yard'  # each changed script
 podman build -t yard:test .
-podman run --rm -e YARD_PROJECT_NAME=test -e YARD_PROJECT_REPO=none yard:test yard status
+./test.sh yard:test  # extend it with what you change
 podman rmi yard:test
 ```
 
-Without a command, the container must log `Server listening`. `podman` is the
-host's: copy files in with `podman cp`, as it can't mount them from a yard.
+`podman` is the host's: copy files in with `podman cp`, as it can't mount them
+from a yard.
