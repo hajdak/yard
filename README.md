@@ -24,6 +24,9 @@ Yard gives each of your projects a container to work in, for days at a time.
 Connect over SSH or as a Dev Container, and the project's SDKs, your own tools
 and your coding agents are there, in the versions you chose.
 
+- **Reproducible.** Every commit pins its dependencies in a lock file. Go back
+  to any commit in a project's history, and build it with the exact ones it had
+  back then.
 - **Nothing to build.** One image serves every project. A project only adds a
   few short files, which say what tools it needs.
 - **The same everywhere.** Lock files pin every tool, so your laptop, your
@@ -40,9 +43,11 @@ and your coding agents are there, in the versions you chose.
   the host files you share with it.
 
 Yard is an OCI image, for arm64 and x86-64, usable with Podman, Docker and other
-container engines. Its package management is based on [Nix](https://nixos.org):
-you don't need Nix on your machine, nor to know much of it, as the examples
-below are lists of packages to edit.
+container engines. Its package management and reproducibility are based on
+[Nix](https://nixos.org): you don't need Nix on your machine, nor to know much
+of it, as the examples below are lists of packages to edit. Its shell and
+scripting are based on [Nushell](https://www.nushell.sh), a functional, strongly
+typed language, whose pipelines pass typed data instead of text.
 
 ## Getting started
 
