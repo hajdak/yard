@@ -39,14 +39,18 @@ and your coding agents are there, in the versions you chose.
 - **Keeps to itself.** Everything in it runs without root, and it sees only
   the host files you share with it.
 
-Yard runs on [Podman](https://podman.io), on arm64 and x86-64, and gets its
-tools from [Nix](https://nixos.org). You don't need Nix on your machine, nor
-to know much of it: the examples below are lists of packages to edit.
+Yard is an OCI image, for arm64 and x86-64, usable with Podman, Docker and other
+container engines. Its package management is based on [Nix](https://nixos.org):
+you don't need Nix on your machine, nor to know much of it, as the examples
+below are lists of packages to edit.
 
 ## Getting started
 
 In the examples, replace `<project>` with your project's name, `<port>` with
 a free port, different for each project, and `<you>` with your GitHub name.
+
+The examples use Podman. With Docker, leave `userns_mode` and `security_opt` out
+of `compose.yaml`: they're for Podman.
 
 ### Prepare your machine
 
