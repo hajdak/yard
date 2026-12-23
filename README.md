@@ -32,7 +32,7 @@ and your coding agents are there, in the versions you chose.
   come from your dotfiles. Update them in minutes, without a new image.
 - **Made for parallel work.** Each worktree gets the tools its own branch asks
   for, so several agents can work side by side.
-- **Light on disk.** Projects share one store: what two of them use is
+- **Light on disk.** Projects share one package store: what two of them use is
   downloaded and kept once.
 - **Keeps your work.** Your files, history and tools survive restarts and
   upgrades.
