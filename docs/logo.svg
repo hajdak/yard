@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Yard">
+<polygon points="64,57 114.2,86 64,115 13.8,86" fill="#7ccb6a"/>
+<polygon points="13.8,86 64,115 64,122 13.8,93" fill="#a8713f"/>
+<polygon points="114.2,86 64,115 64,122 114.2,93" fill="#7f5029"/>
+<path d="M64 51L110.2 77.7" stroke="#b9935c" stroke-width="3" stroke-linecap="round"/>
+<path d="M64 51L17.8 77.7" stroke="#b9935c" stroke-width="3" stroke-linecap="round"/>
+<path d="M64 59.3L64 46" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M73.2 64.7L73.2 51.3" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M54.8 64.7L54.8 51.3" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M82.5 70L82.5 56.7" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M45.5 70L45.5 56.7" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M91.7 75.3L91.7 62" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M36.3 75.3L36.3 62" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M101 80.7L101 67.3" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M27 80.7L27 67.3" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M110.2 86L110.2 72.7" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M17.8 86L17.8 72.7" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<ellipse cx="64" cy="91" rx="18" ry="7.5" fill="#4d9a45"/><g transform="translate(64 92) scale(1.04)"><path d="M-6-12V-3M6-12V-3" fill="none" stroke="#c9650a" stroke-width="8" stroke-linecap="round"/><path d="M-13-27L-20-17" fill="none" stroke="#c9650a" stroke-width="7" stroke-linecap="round"/><rect x="-14" y="-34" width="28" height="25" rx="9" fill="#ff9518"/><path d="M0-68v-6" fill="none" stroke="#c9650a" stroke-width="3.6" stroke-linecap="round"/><circle cx="0" cy="-76" r="4.8" fill="#e23d28"/><rect x="-21" y="-68" width="42" height="33" rx="11" fill="#ff9518"/><g transform="translate(27 -33) rotate(14)" fill="none" stroke="#6f8792"><path d="M0 7V-12" stroke-width="5.4" stroke-linecap="round"/><path d="M-4.3-22.2A6 6 0 1 0 4.3-22.2" stroke-width="5"/></g><path d="M13-27L26-31" fill="none" stroke="#c9650a" stroke-width="7" stroke-linecap="round"/><circle cx="27" cy="-31.5" r="5.2" fill="#ff9518"/><rect x="-15.5" y="-61.5" width="31" height="18" rx="8" fill="#17252b"/><rect x="-9.5" y="-57.5" width="5.4" height="10" rx="2.7" fill="#8ff5e2"/><rect x="4.1" y="-57.5" width="5.4" height="10" rx="2.7" fill="#8ff5e2"/></g>
+<path d="M17.8 77.7L64 104.4" stroke="#b9935c" stroke-width="3" stroke-linecap="round"/>
+<path d="M110.2 77.7L64 104.4" stroke="#b9935c" stroke-width="3" stroke-linecap="round"/>
+<path d="M27 91.3L27 78" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M101 91.3L101 78" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M36.3 96.7L36.3 83.3" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M91.7 96.7L91.7 83.3" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M45.5 102L45.5 88.7" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M82.5 102L82.5 88.7" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M54.8 107.3L54.8 94" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M73.2 107.3L73.2 94" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+<path d="M64 112.7L64 99.3" stroke="#ecd6a0" stroke-width="4.4" stroke-linecap="round"/>
+</svg>
