@@ -1,5 +1,5 @@
-# Yard's setup of interactive Nu sessions: the container's environment, and
-# each workspace's from its project flake's dev shell.
+# Yard's setup of interactive Nu sessions: the container's environment, each
+# workspace's from its project flake's dev shell, and the welcome.
 #
 # A vendor autoload file: Nu loads it only in interactive sessions (not for
 # `nu -c` or scripts), after the user's config.
@@ -32,4 +32,11 @@ $env.config.hooks.pre_prompt = $env.config.hooks.pre_prompt? | default [] | appe
   if ($env.PATH | describe) == string {
     $env.PATH = $env.PATH | split row (char esep)
   }
+}
+
+# Yard's welcome in place of Nu's full one, the default, unless the user's
+# config chose another or none.
+if $env.config.show_banner in [true full] {
+  $env.config.show_banner = false
+  print $'Welcome to the ($env.YARD_PROJECT_NAME) yard. For help: yard --help'
 }
