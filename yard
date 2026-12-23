@@ -13,16 +13,22 @@ def main [] {
 
 # Clone the dotfiles and the project, and install their profiles.
 #
-# Dotfiles repo in home dir and project repo in work dir, each followed by
-# installing the profile from its flake: user from the dotfiles, project from
-# the project.
+# Dotfiles repo in home dir and project repo in work dir, then the profiles
+# from the flakes of what was cloned: user from the dotfiles, project from the
+# project.
 def "main setup" [] {
+  mut cloned = []
+
   # Cloned once it has a commit: a fetch that failed leaves .git without one,
   # and the next run finishes it.
   let has_dotfiles = (
     do { git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
   ) == 0
-  if ($env.YARD_DOTFILES_REPO? | is-not-empty) and not $has_dotfiles {
+  if $has_dotfiles {
+    print $'The dotfiles are already in ($home_dir).'
+  } else if ($env.YARD_DOTFILES_REPO? | is-empty) {
+    print 'No YARD_DOTFILES_REPO, so no dotfiles to clone.'
+  } else {
     print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'
     cd $home_dir
     git init --initial-branch main
@@ -31,31 +37,57 @@ def "main setup" [] {
     git fetch
     git checkout --track --force origin/main
     git config status.showUntrackedFiles no
-    main install user
+    $cloned ++= [user]
   }
 
   let project_dir = project-dir
-  if not ($project_dir | path join '.git' | path exists) {
+  if ($project_dir | path join '.git' | path exists) {
+    print $'The project is already in ($project_dir).'
+  } else {
     print $'Cloning project from ($env.YARD_PROJECT_REPO) into ($project_dir)'
     cd $project_dir
     git clone $env.YARD_PROJECT_REPO .
-    main install project
+    $cloned ++= [project]
   }
+
+  if ($cloned | is-empty) {
+    print 'Nothing to clone. To install the profiles again, run `yard install`.'
+  }
+  install-profiles $cloned
 }
 
 # Install the project's profiles: project and user.
 #
 # Sets the Nix profiles to the flakes' packages of the same name: project from
-# the project's flake, user from the dotfiles'.
+# the project's flake, user from the dotfiles'. If one fails, the other is
+# still installed.
 def "main install" [] {
-  main install project
-  main install user
+  install-profiles [project user]
+}
+
+# Install each profile, and fail at the end if any did: a mistake in the
+# project's flake doesn't keep out the coding agents, which can fix it.
+def install-profiles [names: list<string>] {
+  mut failed = []
+  for name in $names {
+    let installed = try {
+      match $name {
+        project => { main install project }
+        user => { main install user }
+      }
+      true
+    } catch { false } # nix has printed why.
+    if not $installed { $failed ++= [$name] }
+  }
+  if ($failed | is-not-empty) {
+    error make --unspanned {msg: $'Failed to install ($failed | str join " and "): see above.'}
+  }
 }
 
 # Install project from the project's flake, if it's there.
 def "main install project" [] {
   if ((project-dir) | path join 'flake.nix' | path exists) {
-    install-profile (profile-dir project) $'(project-dir)#project'
+    install-profile (profile-link project) $'(project-dir)#project'
   } else {
     print --stderr $'No flake.nix in (project-dir), so no project profile: run `yard setup`.'
   }
@@ -64,7 +96,7 @@ def "main install project" [] {
 # Install user from the dotfiles' flake, if they have one.
 def "main install user" [] {
   if ($user_flake | path join 'flake.nix' | path exists) {
-    install-profile (profile-dir user) $'($user_flake)#user'
+    install-profile (profile-link user) $'($user_flake)#user'
   } else if $env.CI? != 'true' {
     # CI has no dotfiles, so no user profile, and nothing to report.
     print --stderr $'No ($user_flake), so no user profile: run `yard setup`.'
@@ -106,9 +138,9 @@ def "main update user" [] {
 
 # Show the state of this yard, and of the /nix it shares with other yards.
 #
-# Images, projects' profiles and workspaces' environments, and when a
-# yard last used them (`yard clean` deletes those unused for 30 days, by
-# default).
+# The projects, their images and profiles, and when a running yard last used
+# them (`yard clean` deletes those unused for 30 days, by default), and the
+# workspaces' environments.
 def "main status" [] {
   let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
   let flake = (project-dir) | path join 'flake.nix'
@@ -124,14 +156,12 @@ def "main status" [] {
 
   print 'Profiles:'
   print ([project user] | each {|name| profile-status $name } | table)
-  print 'Images in /nix:'
-  print (images | table)
   print 'Projects in /nix:'
   print (projects | table)
   print 'Workspaces in /nix:'
   print (
     workspaces
-    | each {|it| {project: $it.project, directory: $it.directory, 'last loaded': $it.'last used'} }
+    | select project directory 'last loaded'
     | sort-by project directory
     | table
   )
@@ -139,7 +169,7 @@ def "main status" [] {
 
 # A profile of this project: its current generation and when it was set.
 def profile-status [name: string]: nothing -> record {
-  let profile = profile-dir $name
+  let profile = profile-link $name
   if not ($profile | path exists --no-symlink) {
     return {profile: $name, generation: null, installed: null, 'store path': 'not installed'}
   }
@@ -178,8 +208,8 @@ def "main list user" []: nothing -> table {
 # List this project's workspaces' environments, with their packages.
 #
 # Each directory's dev shell, as direnv last loaded it: its packages, the dev
-# shell's own, with their versions, a row each. `yard clean` deletes those no
-# directory has loaded for 30 days, by default.
+# shell's own, with their versions, a row each. `yard clean` deletes those
+# whose directory is gone.
 def "main list workspaces" []: nothing -> table {
   workspaces
   | where project == $env.YARD_PROJECT_NAME
@@ -201,7 +231,7 @@ def "main list workspaces" []: nothing -> table {
     }
     $packages
     | each {|package|
-      {directory: $workspace.directory, 'last loaded': $workspace.'last used'}
+      {directory: $workspace.directory, 'last loaded': $workspace.'last loaded'}
       | merge $package
     }
   }
@@ -269,34 +299,58 @@ def "main history user" [] {
 }
 
 def history [profile: string] {
-  let dir = profile-dir $profile
-  if not ($dir | path exists) {
+  let link = profile-link $profile
+  if not ($link | path exists) {
     print --stderr $'No ($profile) profile yet: run `yard install ($profile)`.'
     return
   }
   print $'($profile):'
-  nix profile diff-closures --profile $dir
+  nix profile diff-closures --profile $link
 }
 
 # Delete what no yard uses any more from /nix, and then unused store paths.
 #
-# Images and projects' profiles no yard has started for 30 days (or
-# --days), except this yard's own, workspaces' environments not loaded for as
-# long, or whose directory in this project is gone, and profile generations
-# replaced longer ago than that, or with --old-generations however recently.
-# The current generations always stay.
+# Projects no yard has used for 30 days (or --days), except this yard's own:
+# their images, profiles and workspaces' environments; environments of this
+# project's workspaces that are gone; and profile generations replaced longer
+# ago than that, or with --old-generations however recently. A running yard
+# uses its project all the time. The current generations always stay.
 def "main clean" [
   --days: int = 30 # Keep what was used in the last this many days
   --old-generations # Delete old generations from those days too
+  --dry-run # Only show what would be deleted
 ] {
   # Nix takes no less, and would fail only after the roots are deleted.
   if $days < 1 { error make {msg: '--days must be at least 1'} }
   let unused_since = (date now) - ($days * 1day)
-  print --stderr ($"
+  if not $dry_run { warn-clean $old_generations }
+
+  let deleting = if $dry_run { 'Would delete' } else { 'Deleting' }
+  for project in (unused-projects $unused_since) {
+    print $'($deleting) project ($project.project), last used ($project."last used")'
+    if not $dry_run { rm --recursive ($roots_dir | path join $project.project) }
+  }
+  for workspace in (gone-workspaces) {
+    print $'($deleting) the environment of ($workspace.directory), which is gone'
+    if not $dry_run { rm --recursive $workspace.root }
+  }
+
+  # With --dry-run, nix-collect-garbage names the old generations, and counts
+  # only the store paths unused already, not those the above still keep.
+  let options = if $dry_run { [--dry-run] } else { [] }
+  if $old_generations {
+    nix-collect-garbage ...$options --delete-old
+  } else {
+    nix-collect-garbage ...$options --delete-older-than $'($days)d'
+  }
+}
+
+# What yard clean can delete that something still uses.
+def warn-clean [old_generations: bool] {
+  print --stderr ("
     If /nix is shared by other projects' yards, as the yard-nix volume is,
     this also deletes their old generations, and what only their result links
-    keep. A yard running longer than ($days) days without a restart
-    can lose its image or its profiles: restart it.
+    keep.
     " | str dedent)
   if $old_generations {
     print --stderr ("
@@ -304,68 +358,30 @@ def "main clean" [
       still run from an old generation, such as sshd: restart them.
       " | str dedent)
   }
-
-  for image in (unused-images $unused_since) {
-    print $'Deleting image ($image.release)-($image.version), last used ($image."last used")'
-    rm ($image_roots_dir | path join $'($image.release)-($image.version)')
-  }
-  for project in (unused-projects $unused_since) {
-    print $'Deleting the profiles and environments of ($project.project), last used ($project."last used")'
-    rm --recursive ($project_roots_dir | path join $project.project)
-  }
-  for workspace in (unused-workspaces $unused_since) {
-    print $'Deleting the environment of ($workspace.directory) in ($workspace.project), last loaded ($workspace."last used")'
-    rm --recursive $workspace.root
-  }
-
-  if $old_generations {
-    nix-collect-garbage --delete-old
-  } else {
-    nix-collect-garbage --delete-older-than $'($days)d'
-  }
 }
 
-# The images in /nix: their release and version, when a yard last used each,
-# and whether it's this yard's. Releases built from the same flake have the
-# same version, and a root each.
-def images []: nothing -> table {
-  if not ($image_roots_dir | path exists) { return [] }
-  let own = image-root-name
-  ls --long --all $image_roots_dir
-  | each {|root|
-    let name = $root.name | path basename
-    # The release can have dashes too, such as 1.3.0-rc.1.
-    $name
-    | parse --regex '^(?<release>.+)-(?<version>[0-9a-z]{32})$'
-    | insert 'last used' $root.modified
-    | insert 'this yard' ($name == $own)
-  }
-  | flatten
-  | sort-by 'last used' --reverse
-}
-
-def unused-images [since: datetime]: nothing -> table {
-  images | where {|it| not $it.'this yard' and $it.'last used' < $since }
-}
-
-# The projects with profiles in /nix: when a yard last used each, which
-# profiles it has, and whether it's this yard's. Last used is the time of its
-# profile links, not of its directory, which deleting an old generation
-# changes too; without profiles there are none to delete.
+# The projects in /nix: the version of the image each one's yard last ran,
+# its profiles, when a yard last used it, and whether it's this yard's.
 def projects []: nothing -> table {
-  if not ($project_roots_dir | path exists) { return [] }
-  ls --long --all $project_roots_dir
+  if not ($roots_dir | path exists) { return [] }
+  ls --long --all $roots_dir
   | where type == dir
   | each {|dir|
     let name = $dir.name | path basename
-    let profiles = ls --long --all $dir.name
-    | where type == symlink and $it.name !~ '-\d+-link$'
+    let image = $dir.name | path join 'image'
     {
       project: $name
-      'last used': (
-        if ($profiles | is-empty) { $dir.modified } else { $profiles.modified | sort | last }
+      image: (
+        if ($image | path exists --no-symlink) {
+          ls --long --directory $image | get 0.target | path basename | str substring 0..31
+        }
       )
-      profiles: ($profiles | each { $in.name | path basename } | str join ', ')
+      profiles: (
+        [project user]
+        | where {|profile| $dir.name | path join $profile $profile | path exists --no-symlink }
+        | str join ', '
+      )
+      'last used': $dir.modified
       'this yard': ($name == $env.YARD_PROJECT_NAME?)
     }
   }
@@ -373,34 +389,29 @@ def projects []: nothing -> table {
 }
 
 def unused-projects [since: datetime]: nothing -> table {
-  projects | where {|p| not $p.'this yard' and $p.'last used' < $since }
+  projects | where {|it| not $it.'this yard' and $it.'last used' < $since }
 }
 
 # Every workspace with an environment, of every project: its directory, read
 # back from the name of its environment's root, that root, and when direnv last
 # loaded it, the root's time (see direnv/direnvrc).
 def workspaces []: nothing -> table {
-  if not ($project_roots_dir | path exists) { return [] }
-  glob ($project_roots_dir | path join '*/workspaces/*')
+  if not ($roots_dir | path exists) { return [] }
+  glob ($roots_dir | path join '*/workspaces/*')
   | each {|root|
     {
       root: $root
       project: ($root | path dirname --num-levels 2 | path basename)
       directory: ($work_dir | path join ($root | path basename | str replace --all '+' '/' | url decode))
-      'last used': (ls --long --directory $root | get 0.modified)
+      'last loaded': (ls --long --directory $root | get 0.modified)
     }
   }
 }
 
-# The workspaces whose environment hasn't been loaded since then, and those of
-# this project whose directory is gone. Other projects' directories are in
-# homes this yard doesn't have: only their time counts.
-def unused-workspaces [since: datetime]: nothing -> table {
+# This project's workspaces that are gone: their directory, or its .envrc.
+# Other projects' are in homes this yard doesn't have.
+def gone-workspaces []: nothing -> table {
   workspaces
-  | where {|it|
-    (
-      $it.'last used' < $since
-      or ($it.project == $env.YARD_PROJECT_NAME? and not ($it.directory | path exists))
-    )
-  }
+  | where project == $env.YARD_PROJECT_NAME?
+  | where {|it| not ($it.directory | path join '.envrc' | path exists) }
 }

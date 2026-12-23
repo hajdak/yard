@@ -21,27 +21,21 @@ export const packages_dir = $yard_dir | path join 'packages'
 export const image_link = $packages_dir | path join 'image'
 
 # Everything yard keeps in /nix, which every project's yard shares, in one
-# place to look at: deleting something here lets the next collection delete
-# what only it kept. Under Nix's profiles directory, where Nix finds roots at
-# any depth, and nix-collect-garbage old generations.
+# place to look at: a directory for each project, whose time says when a yard
+# last used it. Deleting something here lets the next collection delete what
+# only it kept. Under Nix's profiles directory, where Nix finds roots at any
+# depth, and nix-collect-garbage old generations.
+#
+# A project's directory has:
+# - image: a link to the store path of the image its yard runs. The entrypoint
+#   copies the image package into /nix (see Containerfile), and `yard-start
+#   entrypoint` makes the link;
+# - project/ and user/: its profiles, each with its generations. In
+#   directories of their own, as deleting a generation sets the time of the
+#   directory it's in;
+# - workspaces/: the cache and GC roots of the environment of each workspace,
+#   a directory in ~/work with an .envrc (see direnv/direnvrc).
 export const roots_dir = '/nix/var/nix/profiles/yard'
-
-# A root for each image: links to the image package's store path. The
-# entrypoint copies the package into /nix (see Containerfile), and `yard-start
-# entrypoint` adds its root.
-export const image_roots_dir = $roots_dir | path join 'images'
-
-# A directory for each project: its profiles, project and user, with their
-# generations, and in workspaces/ the cache and GC roots of the environment
-# of each workspace, a directory in ~/work with an .envrc (see
-# direnv/direnvrc).
-export const project_roots_dir = $roots_dir | path join 'projects'
-
-# This image's root: its release, to read, and its version, which tells apart
-# local builds, all dev.
-export def image-root-name []: nothing -> string {
-  $'(image-release)-(image-version)'
-}
 
 # The release of this yard's image, such as 1.2.3, or dev for a local build.
 export def image-release []: nothing -> string {
@@ -61,9 +55,10 @@ export def project-dir []: nothing -> string {
 }
 
 export def project-roots-dir []: nothing -> string {
-  $project_roots_dir | path join $env.YARD_PROJECT_NAME
+  $roots_dir | path join $env.YARD_PROJECT_NAME
 }
 
-export def profile-dir [name: string]: nothing -> string {
-  project-roots-dir | path join $name
+# The profile itself: the link to its current generation.
+export def profile-link [name: string]: nothing -> string {
+  project-roots-dir | path join $name $name
 }

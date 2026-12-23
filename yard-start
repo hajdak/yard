@@ -106,24 +106,18 @@ def init [] {
 # profiles needn't exist yet.
 def link-profiles [] {
   for name in [project user] {
-    ln -sfn (profile-dir $name) ($packages_dir | path join $name)
+    ln -sfn (profile-link $name) ($packages_dir | path join $name)
   }
 }
 
-# Mark this yard's image and project as used, for `yard clean`, which
-# deletes those no yard has used for a while: make the image's root anew, so
-# its time is now, and touch the project's profiles, the links themselves, not
-# their generations, whose time says when they were installed. The directory's
-# time counts only while it has no profiles (see projects).
+# Mark this yard's project as used, for `yard clean`, which deletes those no
+# yard has used for a while: the time of its directory in /nix. With a link to
+# the image, a root that keeps it. `yard-start sshd` keeps the time current.
 def mark-used [] {
-  mkdir $image_roots_dir
-  ln -sfn (image-store-path) ($image_roots_dir | path join (image-root-name))
-  mkdir (project-roots-dir)
-  touch (project-roots-dir)
-  for name in [project user] {
-    let profile = profile-dir $name
-    if ($profile | path exists --no-symlink) { touch --no-deref $profile }
-  }
+  let dir = project-roots-dir
+  mkdir $dir
+  ln -sfn (image-store-path) ($dir | path join 'image')
+  touch $dir
 }
 
 # Link an SSH key from ~/share into ~/.ssh, unless a file of the user's own is
@@ -138,8 +132,14 @@ def link-key [source: string, link: string] {
 
 # Run the SSH server in the foreground: the image's default command.
 #
+# In the background, it marks the project as used every hour (see mark-used),
+# as a yard that runs is in use, however long ago it started. With sh, as Nu's
+# own jobs end at exec. Every hour, not day: sleep stands still while the
+# computer sleeps.
+#
 # By its absolute path: sshd re-executes itself for each connection, and
 # refuses to start without one.
 def "main sshd" [] {
+  sh -c 'while sleep 1h; do touch -c "$0"; done &' (project-roots-dir)
   exec (which sshd | get 0.path) -D -e -f $sshd_config
 }

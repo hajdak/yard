@@ -299,9 +299,8 @@ cache lacks. Without it, the agents are built from source.
 - the project, its repository, and whether its flake is there yet;
 - its profiles: the current generation, when it was installed and its store
   path;
-- the images in `/nix`, their release and version, when a yard last used each
-  and whether it's this yard's;
-- the projects in `/nix`, when their yard last started, and their profiles;
+- the projects in `/nix`: the version of the image their yard runs, their
+  profiles, and when a yard last used them;
 - the workspaces' environments in `/nix`, of every project, and when each was
   last loaded.
 
@@ -323,7 +322,7 @@ each install changed, generation by generation, such as `git: 2.50.1 →
 2.51.0`, with sizes. To undo an update:
 
 ```nu
-nix profile rollback --profile /nix/var/nix/profiles/yard/projects/<project>/<name>
+nix profile rollback --profile /nix/var/nix/profiles/yard/<project>/<name>/<name>
 ```
 
 `cat /etc/os-release` shows the release too, as `VERSION_ID`, and the image's
@@ -406,34 +405,34 @@ automatically. Run it by hand:
 yard clean                    # what no yard has used for 30 days
 yard clean --days 7           # what no yard has used for 7 days
 yard clean --old-generations  # also old generations from those days
+yard clean --dry-run          # only show what it would delete
 ```
 
 30 days is the default; `--days` sets another number of days for everything
 below.
 
-- It deletes the images and the projects' profiles that no yard has
-  started with for 30 days, except its own. A yard that runs longer than that
-  without a restart can lose them: restart it. To keep a project's profiles
-  anyway, start its yard once in a while.
+- It deletes the projects no yard has used for 30 days, except its own: their
+  images, profiles and workspaces' environments. A running yard uses its
+  project all the time: it marks it every hour. To keep one you don't work on,
+  start its yard once in a while.
 - It deletes old generations of every project's profiles, not only of the
   container's own: those replaced more than 30 days ago, or with
   `--old-generations` all of them. Current generations always stay.
-- It deletes the workspaces' environments that haven't been loaded for 30
-  days, and those of its own project's directories that are gone.
+- It deletes the environments of its own project's workspaces that are gone,
+  such as deleted worktrees.
 - Then it deletes the store paths nothing uses any more.
 
-Of the images and projects `yard status` lists, `yard clean` would
-delete those last used more than 30 days ago that aren't this yard's; of the
-workspaces, all last loaded that long ago, this project's too.
+`--dry-run` takes the other options too. It shows the projects, workspaces and
+old generations. The store paths it counts are only those unused already: the
+real run also deletes those that only what it shows keeps.
 
 To delete something sooner, delete it in `/nix/var/nix/profiles/yard`, which
 has everything yard keeps in `/nix`, and run `yard clean`:
 
 | To delete | Remove |
 |---|---|
-| an image | `images/<release>-<version>` |
-| a project's profiles and environments | `projects/<project>` |
-| a workspace's environment, not its files | `projects/<project>/workspaces/<path in ~/work>`, with `+` for `/` |
+| a project: its image, profiles and environments, not its files | `<project>` |
+| a workspace's environment, not its files | `<project>/workspaces/<path in ~/work>`, with `+` for `/` |
 
 Store paths something else uses stay. A running yard needs its image
 and its profiles: they come back when it restarts.
@@ -456,7 +455,7 @@ directory in the shared volume, from its yard, and restart the container,
 which installs the profiles again; direnv makes the environments again:
 
 ```nu
-rm -r /nix/var/nix/profiles/yard/projects/<project>
+rm -r /nix/var/nix/profiles/yard/<project>
 ```
 
 To start the whole store over, for every project, stop all yards and remove
@@ -517,7 +516,7 @@ A project's `.github/workflows/ci.yaml`:
    is downloaded;
 2. gets the yard image and runs the project's commands in it;
 3. if the locks changed, runs `yard clean --old-generations`, so `/nix` keeps
-   only what the current profiles use and the images of the last 30 days, and
+   only what the current image and profiles use, and
    saves it under the new key.
 
 The cache stores `/nix` as one archive, so every run restores the whole of
@@ -541,7 +540,7 @@ it as CI does.
 | `yard list [image\|project\|user]` | Installed packages, with versions |
 | `yard list workspaces` | The project's workspaces' environments, with their packages |
 | `yard history [project\|user]` | What each install changed |
-| `yard clean [--days N] [--old-generations]` | Delete from `/nix` what no yard has used for 30 days, or `N` |
+| `yard clean [--days N] [--old-generations] [--dry-run]` | Delete from `/nix` what no yard has used for 30 days, or `N` |
 
 `yard --help` and `yard <command> --help` show more.
 
@@ -577,6 +576,14 @@ It's `localhost/yard:latest`; name it as a project's `image:` to use it, or
 with a variable that defaults to a release, such as
 `${YARD_IMAGE:-ghcr.io/hajdak/yard:1.2.3}`, set to it only where you want the
 local build. A local build's release is `dev`.
+
+To test an image, in a container with a `/nix` of its own, as CI does on every
+push (`.github/workflows/ci.yaml`):
+
+```nu
+podman build -t yard:test .
+./test.sh yard:test
+```
 
 To update the image's tools, update the lock file first, then build:
 

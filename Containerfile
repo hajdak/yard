@@ -21,9 +21,9 @@ RUN nix=$(nix build --max-jobs 0 --no-update-lock-file --no-link \
 
 # The image package's closure, copied by that Nix into a separate store, so
 # what building it needed stays in this stage. /yard/packages/image links to
-# it: its store path is the image's version. Its root in
-# /nix/var/nix/profiles/yard/images is made at every start, by `yard
-# entrypoint`.
+# it: its store path is the image's version. Its root, in the project's
+# directory in /nix/var/nix/profiles/yard, is made at every start, by
+# `yard-start entrypoint`.
 #
 # /yard/nix is the same store again, as hardlinks, so it takes no space: the
 # source the entrypoint copies the image package from into a /nix volume,

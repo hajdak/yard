@@ -18,9 +18,9 @@ source /yard/packages/image/share/nix-direnv/direnvrc
 # Each directory's cache and GC roots under /nix, not in its .direnv: every
 # project's yard shares /nix, not homes, and would collect what roots in
 # another home keep. By project, as homes of different projects can have the
-# same paths. The time says when it was last loaded: `yard clean` deletes those
-# unused for 30 days, and those of this project's directories that are gone.
-# The path is in yard's project_roots_dir.
+# same paths. The time says when it was last loaded, for `yard status`. `yard
+# clean` deletes those of directories that are gone.
+# The path is in yard-paths.nu's roots_dir.
 #
 # Named by its path in ~/work, with + for /, such as gym+docs for
 # ~/work/gym/docs. yard reads the path back from it (see workspaces there), so
@@ -31,7 +31,7 @@ direnv_layout_dir() {
   name="${name//\%/%25}"
   name="${name//+/%2B}"
   name="${name//\//+}"
-  dir="/nix/var/nix/profiles/yard/projects/${YARD_PROJECT_NAME:-none}/workspaces/$name"
+  dir="/nix/var/nix/profiles/yard/${YARD_PROJECT_NAME:-none}/workspaces/$name"
   mkdir -p "$dir" && touch "$dir"
   printf '%s\n' "$dir"
 }

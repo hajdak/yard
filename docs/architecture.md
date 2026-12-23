@@ -17,8 +17,8 @@ state of a yard at a glance:
 ├── nix/                # the image's /nix again, as hardlinks
 └── packages/           # what the tools on PATH come from
     ├── image   → /nix/store/<version>-yard-image
-    ├── project → /nix/var/nix/profiles/yard/projects/<project>/project
-    └── user    → /nix/var/nix/profiles/yard/projects/<project>/user
+    ├── project → /nix/var/nix/profiles/yard/<project>/project/project
+    └── user    → /nix/var/nix/profiles/yard/<project>/user/user
 ```
 
 Only what other programs look for at standard paths is outside it: `/etc`
@@ -49,7 +49,7 @@ large tool such as Podman, is in its own flake: the image stays small, each
 project pins its own versions, and the store keeps once what projects share.
 
 `project` and `user` are Nix profiles, installed at every start, in
-`/nix/var/nix/profiles/yard/projects/<project>/<name>`, a directory per
+`/nix/var/nix/profiles/yard/<project>/<name>/<name>`, a directory per
 project, as every project's yard shares one `/nix` (see [One Nix store for all
 projects](#one-nix-store-for-all-projects)). The image doesn't know the
 project, so `PATH` has them through links at the same path in every yard,
@@ -144,7 +144,8 @@ up for its project, from its environment:
 
 1. creates `~/work/<project>`;
 2. links `project` and `user` in `/yard/packages` to the project's profiles;
-3. marks the image and the project as used, for `yard clean`;
+3. links the image in the project's directory in `/nix`, and marks the project
+   as used, for `yard clean`;
 4. installs the profiles: a failure is reported and the container starts
    anyway, except in CI;
 5. links the SSH keys from `~/share/ssh`, without overwriting real key files,
@@ -152,7 +153,8 @@ up for its project, from its environment:
    identity across image rebuilds;
 6. writes `/etc/environment` and sshd's configuration;
 7. runs the image's command, `yard-start sshd`, sshd in the foreground, as
-   `dev` on port 2222.
+   `dev` on port 2222, and in the background marks the project as used
+   every hour.
 
 The install comes before sshd starts, so connections wait for it rather than
 getting a session with the profiles of before. The `YARD_*` variables are
@@ -191,7 +193,7 @@ still comes before the image's.
 All yards on a machine share the `yard-nix` volume, so a store path two
 projects use, such as the same nixpkgs' bash or JDK, is downloaded and stored
 once. Each project's profiles have a directory of their own,
-`/nix/var/nix/profiles/yard/projects/<project>`, and every container sees all
+`/nix/var/nix/profiles/yard/<project>`, and every container sees all
 of them. A new project's yard installs its own profiles, downloading only the
 store paths that aren't there yet. Two containers can install at the same
 time, as Nix locks the store. Nix's cache (`/nix/cache`, `NIX_CACHE_HOME`) is
@@ -204,23 +206,27 @@ Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
 Garbage collection is shared too, so it's left to `yard clean`, run by hand.
 Every root that keeps something must be in `/nix`, which all yards see: a
 root in a home volume, which other yards don't see, wouldn't keep anything
-from their collection. So profiles, images and workspaces' environments
-all have their roots in one directory in `/nix`, and each has a time saying
-when a yard last used it, which `yard clean` deletes it by:
+from their collection. So everything has its roots in one directory in `/nix`,
+with a directory for each project:
 
 ```
 /nix/var/nix/profiles/yard/
-├── images/
-│   └── <release>-<version>        → /nix/store/<version>-yard-image
-└── projects/
-    └── <project>/
-        ├── project                → project-<n>-link
-        ├── project-<n>-link       → /nix/store/<hash>-yard-project
-        ├── user                   → user-<n>-link
-        ├── user-<n>-link          → /nix/store/<hash>-yard-user
-        └── workspaces/
-            └── <path in ~/work>/    # with + for /
+└── <project>/                      # its time: when a yard last used it
+    ├── image                       → /nix/store/<version>-yard-image
+    ├── project/
+    │   ├── project                 → project-<n>-link
+    │   └── project-<n>-link        → /nix/store/<hash>-yard-project
+    ├── user/
+    │   ├── user                    → user-<n>-link
+    │   └── user-<n>-link           → /nix/store/<hash>-yard-user
+    └── workspaces/
+        └── <path in ~/work>/       # with + for /
 ```
+
+`yard clean` deletes a project's directory, with everything in it, by its
+time, which its yard sets at every start and every hour while it runs. Each
+profile has a directory of its own, so that deleting an old generation
+doesn't change that time.
 
 Each `-<n>-link` is a generation of a profile, and a root of its own. It's in
 Nix's profiles directory, though not all of it is profiles, as Nix finds
@@ -245,11 +251,10 @@ The package's store path is the image's version: its hash, such as
 `b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever `flake.nix` or
 `flake.lock` changes anything in the package, and stays the same otherwise, so
 two images built from the same flake have the same version and share it. Each
-version has its own root in `/nix/var/nix/profiles/yard/images`, which keeps
-it from `yard clean` until no yard has used it for 30 days. It's named by the
-release, `dev` for a local build, and the version, so two releases with the
-same version have a root each. Every start sets the root's time, so its time
-says when a yard last used it.
+project's directory in `/nix/var/nix/profiles/yard` has a root, `image`, for
+the one its yard last started with. An image no project has there any more
+is deleted by the next `yard clean`; a yard that starts from it again copies
+it in again.
 
 So yards from different images run on one `/nix` side by side, each with its
 own Nix, Nu, tools and `/bin/sh`, and an image never changes what another
@@ -279,14 +284,14 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
 - outside `~/work`, `direnvrc` stops before the `.envrc` runs, even after
   `direnv allow`;
 - each workspace's cache and GC roots are in the project's directory in
-  `/nix/var/nix/profiles/yard/projects`, as `workspaces/<path in ~/work>`,
+  `/nix/var/nix/profiles/yard`, as `workspaces/<path in ~/work>`,
   not in its `.direnv`: every project's yard shares `/nix`, but not homes, and
   would collect what a root in another home keeps. They're per project, as
   homes of different projects can have the same path. The name has `+` for
   `/`, such as `gym+docs` for `~/work/gym/docs`, and `%2B` and `%25` for a `+`
   or `%` in the path itself, so `yard clean` can read the path back and delete
-  those whose directory is gone. Every load sets the time, so it can also
-  delete those not loaded for 30 days.
+  those whose workspace is gone. Every load sets its time, which `yard
+  status` shows.
 
 `yard list workspaces` reads the project's directories there. A directory's
 packages are the `nativeBuildInputs` of nix-direnv's cached environment: the
