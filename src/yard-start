@@ -65,11 +65,11 @@ def link-packages-to-profiles [] {
 }
 
 # Add a root for the image package to the project's directory in /nix, which
-# keeps it there: a link named after the release, so `yard status` can show
-# that too. Then delete the root of the release this yard ran before.
+# keeps it there: a link named after the version, so `yard status` can show
+# that too. Then delete the root of the version this yard ran before.
 def add-image-root [] {
   let dir = project-roots-dir | path join 'image'
-  let root = $dir | path join (image-release)
+  let root = $dir | path join (image-version)
   mkdir $dir
   ln -sfn (image-store-path) $root
   for old in (ls --all $dir | where name != $root) { rm $old.name }

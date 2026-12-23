@@ -563,7 +563,7 @@ podman compose up -d
 
 | Tag | |
 |---|---|
-| `2.0.0` | Exactly this release. Recommended, as CI and everyone else use the same |
+| `2.0.0` | Exactly this version. Recommended, as CI and everyone else use the same |
 | `2` | The latest `2.x` |
 
 A new major version, such as `3.0.0`, needs a change in projects: read what
@@ -661,8 +661,8 @@ Set in `compose.yaml`:
 | Yard | A project's development container |
 | Project | What a yard is for: a repository, checked out in `~/work/<project>` |
 | Image | What yards run, the same for every project |
-| Release | An image's number, such as `2.0.0`, or `dev` for a local build |
-| Image version | The hash of what's in an image, whatever its release |
+| Version | An image's number, such as `2.0.0`, or `dev` for a local build |
+| Image hash | The hash of what's in an image, whatever its version |
 | Profile | A set of tools on `PATH`: `project`, the project's, or `user`, your own |
 | Generation | A profile as one install left it: the current one, or an old one |
 | Workspace | A directory in `~/work` with an `.envrc`, such as a project's main checkout or a worktree |

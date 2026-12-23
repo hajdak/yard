@@ -71,9 +71,9 @@ def "main provision" [] {
   | ignore
 
   # What the OS is, for programs that ask: not NixOS nor like any distribution,
-  # whose tools a yard doesn't have. VERSION_ID is the release's version
+  # whose tools a yard doesn't have. VERSION_ID is the image's version
   # (YARD_VERSION, from the release workflow), or dev for a local build.
-  # BUILD_ID is the image's version, its package's hash, which differs between
+  # BUILD_ID is the image's hash, its package's, which differs between
   # architectures.
   let build_id = ls --long --directory $image_link | get 0.target
   | path basename | str substring 0..31

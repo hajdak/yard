@@ -16,7 +16,7 @@ state of a yard at a glance:
 ├── flake.lock
 ├── nix/                # the image's /nix again, as hardlinks
 └── packages/           # what the tools on PATH come from
-    ├── image   → /nix/store/<version>-yard-image
+    ├── image   → /nix/store/<hash>-yard-image
     ├── project → /nix/var/nix/profiles/yard/<project>/project/project
     └── user    → /nix/var/nix/profiles/yard/<project>/user/user
 ```
@@ -94,8 +94,8 @@ and none of its store ends up in the image.
    Nix](#static-nix)), and copies the binary to `/yard/bin`. With it, it
    copies the closure of the `image` package into a separate store:
    what building it needed stays in that stage. It links
-   `/yard/packages/image` to the package, whose store path is the image's
-   version (see [Image versions](#image-versions)), and makes `/yard/nix`,
+   `/yard/packages/image` to the package, whose store path has the image's
+   hash (see [Image hash](#image-hash)), and makes `/yard/nix`,
    the same store again, as hardlinks.
 2. The image starts from `scratch` and copies in `/nix` and `/yard/nix`, in
    one layer, so they take the space of one, owned by `dev`; then `/yard`,
@@ -122,12 +122,12 @@ when a container starts, and `yard` when you use it. They share the paths in
 
 `/etc/os-release` names the OS `yard`, not NixOS nor like any distribution:
 tools that see those look for what a yard doesn't have, such as
-`nixos-rebuild` or `apt-get`. Its `VERSION_ID` is the release's version, from
+`nixos-rebuild` or `apt-get`. Its `VERSION_ID` is the image's version, from
 the `YARD_VERSION` build argument the release workflow passes, which tools
 compare as a version number. The argument is declared just before
 `provision`, so a new version reruns only that and what follows, not the
 image package's layers. A local build has `dev`. Its `BUILD_ID` is the
-image's version, the package's hash, which differs between architectures and
+image's hash, the package's, which differs between architectures and
 tells local builds apart.
 
 ### Static Nix
@@ -143,7 +143,7 @@ a musl toolchain, which takes long.
 
 The entrypoint, `nix shell /yard/packages/image --command yard-start
 entrypoint`, first copies what `/nix` lacks of the image package (see [Image
-versions](#image-versions)). Then `yard-start entrypoint` sets the container
+hash](#image-hash)). Then `yard-start entrypoint` sets the container
 up for its project, from its environment, which has to name one:
 
 1. creates `~/work/<project>`;
@@ -217,7 +217,7 @@ with a directory for each project:
 /nix/var/nix/profiles/yard/
 └── <project>/                      # its time: when a yard last used it
     ├── image/
-    │   └── <release>               → /nix/store/<version>-yard-image
+    │   └── <version>               → /nix/store/<hash>-yard-image
     ├── project/
     │   ├── project                 → project-<n>-link
     │   └── project-<n>-link        → /nix/store/<hash>-yard-project
@@ -239,7 +239,7 @@ roots there at any depth, and `nix-collect-garbage` old generations. Nix also
 links some of these from `/nix/var/nix/gcroots/auto`, and removes those links
 itself once what they point to is gone.
 
-### Image versions
+### Image hash
 
 Nix-built programs run only from `/nix/store`, and the `/nix` volume hides the
 image's own `/nix`. So the image package, with Nu and what the base layout
@@ -252,19 +252,19 @@ hardlinks, so it takes no space. Without a volume, or with one that has the
 package, nothing is copied; that takes a moment. This works with any `/nix`: a
 named volume, a bind mount such as CI's, or none.
 
-The package's store path is the image's version: its hash, such as
-`b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever `flake.nix` or
+The package's store path has the image's hash. It's the package's own, such
+as `b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, and changes whenever `flake.nix` or
 `flake.lock` changes anything in the package, and stays the same otherwise, so
-two images built from the same flake have the same version and share it. Each
-project's directory in `/nix/var/nix/profiles/yard` has a root,
-`image/<release>`, for the one its yard last started with, from which `yard
-status` shows both the release and the version. An image no project has there
-any more is deleted by the next `yard clean`; a yard that starts from it again
-copies it in again.
+two images built from the same flake have the same hash and share it, whatever
+their versions. Each project's directory in `/nix/var/nix/profiles/yard`
+has a root, `image/<version>`, for the one its yard last started with,
+from which `yard status` shows both the version and the hash. An image no
+project has there any more is deleted by the next `yard clean`; a yard that
+starts from it again copies it in again.
 
 So yards from different images run on one `/nix` side by side, each with its
 own Nix, Nu, tools and `/bin/sh`, and an image never changes what another
-yard runs. Nix's store database is shared, so the versions' Nix must agree on
+yard runs. Nix's store database is shared, so the images' Nix must agree on
 its format, as any Nix releases close to each other do.
 
 ## Workspace environments

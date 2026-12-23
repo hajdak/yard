@@ -145,8 +145,8 @@ def "main status" [] {
   let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
   let flake = (project-dir) | path join 'flake.nix'
   print ({
-    release: (image-release)
-    image: (image-version)
+    version: (image-version)
+    hash: (image-hash)
     nixpkgs: $'($nixpkgs.rev | str substring 0..11), ($nixpkgs.lastModified * 1_000_000_000 | into datetime | format date '%Y-%m-%d')'
     project: $env.YARD_PROJECT_NAME
     repository: $env.YARD_PROJECT_REPO
@@ -360,7 +360,7 @@ def warn-clean [old_generations: bool] {
   }
 }
 
-# The projects in /nix: the release and version of the image each one's yard
+# The projects in /nix: the version and hash of the image each one's yard
 # last ran, its profiles, when a yard last used it, and whether it's this
 # yard's.
 def projects []: nothing -> table {
@@ -373,8 +373,8 @@ def projects []: nothing -> table {
     let image = if ($image_dir | path exists) { ls --long $image_dir | get --optional 0 }
     {
       project: $name
-      release: (if $image != null { $image.name | path basename })
-      image: (if $image != null { $image.target | path basename | str substring 0..31 })
+      version: (if $image != null { $image.name | path basename })
+      hash: (if $image != null { $image.target | path basename | str substring 0..31 })
       profiles: (
         [project user]
         | where {|profile| $dir.name | path join $profile $profile | path exists --no-symlink }

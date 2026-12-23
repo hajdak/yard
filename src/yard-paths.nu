@@ -16,8 +16,7 @@ export const yard_dir = '/yard'
 export const packages_dir = $yard_dir | path join 'packages'
 
 # The image package, everything the image is made of, Nu included, but Nix,
-# which is in /yard/bin: a link to its store path. Its hash is the image's
-# version.
+# which is in /yard/bin: a link to its store path, which has the image's hash.
 export const image_link = $packages_dir | path join 'image'
 
 # Everything yard keeps in /nix, which every project's yard shares, in one
@@ -28,7 +27,7 @@ export const image_link = $packages_dir | path join 'image'
 #
 # A project's directory has:
 # - image/: a link to the store path of the image its yard runs, named after
-#   the image's release. The entrypoint copies the image package into /nix (see
+#   the image's version. The entrypoint copies the image package into /nix (see
 #   Containerfile), and `yard-start entrypoint` makes the link;
 # - project/ and user/: its profiles, each with its generations. In
 #   directories of their own, as deleting a generation sets the time of the
@@ -37,12 +36,12 @@ export const image_link = $packages_dir | path join 'image'
 #   a directory in ~/work with an .envrc (see direnv/direnvrc).
 export const roots_dir = '/nix/var/nix/profiles/yard'
 
-# The release of this yard's image, such as 1.2.3, or dev for a local build.
-export def image-release []: nothing -> string {
+# The version of this yard's image, such as 1.2.3, or dev for a local build.
+export def image-version []: nothing -> string {
   open --raw /etc/os-release | from dotenv | get VERSION_ID
 }
 
-export def image-version []: nothing -> string {
+export def image-hash []: nothing -> string {
   image-store-path | path basename | str substring 0..31
 }
 

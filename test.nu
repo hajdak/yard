@@ -83,23 +83,23 @@ def "main list" [] {
 }
 
 # The start marks the project as used, and keeps marking it. It adds the
-# image's root, in place of another release's, and yard status reads it.
+# image's root, in place of another version's, and yard status reads it.
 def "main mark" [] {
   let dir = $roots | path join 'test'
   assert ((ls --directory $dir | get 0.modified) > (date now) - 5min)
 
-  let release = open --raw /etc/os-release | from dotenv | get VERSION_ID
+  let version = open --raw /etc/os-release | from dotenv | get VERSION_ID
   let target = link-target /yard/packages/image
   let image_dir = $dir | path join 'image'
-  let root = {name: ($image_dir | path join $release), target: $target}
+  let root = {name: ($image_dir | path join $version), target: $target}
   assert equal (ls --long $image_dir | select name target) [$root]
   ln -s $target ($image_dir | path join '0.0.1')
   nu -c 'source /yard/bin/yard-start; add-image-root'
   assert equal (ls --long $image_dir | select name target) [$root]
 
   let project = nu -c 'source /yard/bin/yard; projects | to json' | from json | where project == 'test' | first
-  assert equal $project.release $release
-  assert equal $project.image ($target | path basename | str substring 0..31)
+  assert equal $project.version $version
+  assert equal $project.hash ($target | path basename | str substring 0..31)
 
   let processes = ps --long | get command
   print $processes

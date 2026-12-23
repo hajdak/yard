@@ -2,7 +2,7 @@
   description = "Yard: everything the image is made of, and what building it takes";
 
   # The same in every project, as the image is. The image package's store
-  # path is the image's version (see docs/architecture.md).
+  # path has the image's hash (see docs/architecture.md).
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
   outputs =

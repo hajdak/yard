@@ -21,7 +21,7 @@ RUN nix=$(nix build --max-jobs 0 --no-update-lock-file --no-link \
 
 # The image package's closure, copied by that Nix into a separate store, so
 # what building it needed stays in this stage. /yard/packages/image links to
-# it: its store path is the image's version. Its root, in the project's
+# it: its store path has the image's hash. Its root, in the project's
 # directory in /nix/var/nix/profiles/yard, is made at every start, by
 # `yard-start entrypoint`.
 #
@@ -83,7 +83,7 @@ COPY --from=bootstrap --chown=1000:1000 /out/root /
 COPY --from=bootstrap /out/yard /yard
 
 # The base layout, dev and the configuration, as root. No shell before it, so
-# in exec form. YARD_VERSION is the release's version, such as 1.2.3, which
+# in exec form. YARD_VERSION is the image's version, such as 1.2.3, which
 # the release workflow passes; dev for a local build. Declared here, so a new
 # version reruns only this and what follows, not the image package's layers.
 COPY --chmod=644 src/yard-paths.nu /yard/bin/
