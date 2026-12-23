@@ -16,7 +16,7 @@ if $env.YARD_PROJECT_REPO? != '/tmp/test/project' {
 # Run every check, in order: later ones use what earlier ones made. Each is a
 # process of its own, whose output is shown only if it fails.
 def main [] {
-  let failed = [start syntax mark setup ssh list workspace install clean-dry-run clean] | where {|name|
+  let failed = [start syntax mark setup ssh completions list workspace install clean-dry-run clean] | where {|name|
     let result = ^$self $name | complete
     if $result.exit_code == 0 {
       print $'ok      ($name)'
@@ -101,11 +101,36 @@ def "main ssh" [] {
   assert equal ($output | lines | last) 'test'
 }
 
+# Interactive sessions complete yard's commands and flags. --execute, as
+# --commands doesn't load vendor autoload files; the last line, as the welcome
+# comes first.
+def "main completions" [] {
+  let output = nu --execute r#'
+    ['yard cl' 'yard list ' 'yard clean --'] | each { commandline complete | sort } | to nuon | print
+    exit
+  '#
+  print $output
+  assert equal ($output | lines | last | from nuon) [
+    ['yard clean']
+    ['yard list image' 'yard list project' 'yard list user' 'yard list workspaces']
+    [--days --dry-run --help --old-generations]
+  ]
+}
+
 # yard list names the packages of the image and of both profiles.
 def "main list" [] {
   for it in [[from package]; [image nushell] [project lua] [user hello]] {
-    assert ($it.package in (yard-call $'main list ($it.from)' | get name)) $it.from
+    assert ($it.package in (yard-call $'list ($it.from)' | get name)) $it.from
   }
+
+  # In an interactive session it's a table; from the script, text.
+  let output = nu --execute r#'
+    yard list | where profile == user and name == hello | select profile name | to nuon | print
+    exit
+  '#
+  print $output
+  assert equal ($output | lines | last | from nuon) [{profile: user, name: hello}]
+  assert str contains (^yard list user) 'hello'
 }
 
 # direnv loads the project's dev shell, and yard list workspaces shows it.
@@ -115,7 +140,7 @@ def "main workspace" [] {
   assert equal $environment.IN_NIX_SHELL 'impure'
   assert ($environment.PATH | split row ':' | any {|dir| $dir =~ '^/nix/store/.*-lua-' })
 
-  let packages = yard-call 'main list workspaces'
+  let packages = yard-call 'list workspaces'
   print $packages
   assert equal ($packages | select directory name) [{directory: $env.PWD, name: 'lua'}]
 }
@@ -180,5 +205,5 @@ def assert-tools [] {
 
 # What a function of yard returns, as data.
 def yard-call [call: string]: nothing -> any {
-  nu -c $'source /yard/bin/yard; ($call) | to json' | from json
+  nu -c $'source /yard/bin/yard.nu; ($call) | to json' | from json
 }

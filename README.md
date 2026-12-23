@@ -394,6 +394,9 @@ yard list workspaces       # the tools of each workspace
 yard history               # what each install changed
 ```
 
+In the yard's shell, `yard list` gives a table: `yard list | where name =~ git`.
+Nu scripts get it with `use /yard/bin/yard.nu`.
+
 ### Free disk space
 
 Nothing is deleted automatically, as all yards share one store. Now and then:
@@ -612,7 +615,8 @@ podman volume create yard-nix
 
 ### Commands
 
-`yard <command> --help` shows more.
+`yard <command> --help` shows more. In the yard's shell, Tab completes commands
+and flags.
 
 | Command | |
 |---|---|

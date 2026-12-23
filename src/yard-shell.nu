@@ -1,5 +1,5 @@
 # Yard's setup of interactive Nu sessions: the container's environment, each
-# workspace's from its project flake's dev shell, and the welcome.
+# workspace's from its project flake's dev shell, the welcome, and yard's commands.
 #
 # A vendor autoload file: Nu loads it only in interactive sessions (not for
 # `nu -c` or scripts), after the user's config.
@@ -40,3 +40,7 @@ if $env.config.show_banner in [true full] {
   $env.config.show_banner = false
   print $'Welcome to the ($env.YARD_PROJECT_NAME) yard. For help: yard --help'
 }
+
+# yard's commands, in the session itself, so Tab completes them and their flags,
+# and they give tables. `yard` alone is still the script, which shows its help.
+use /yard/bin/yard.nu

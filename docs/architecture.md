@@ -118,13 +118,20 @@ and none of its store ends up in the image.
    `yard-start` to fill at every start, and lets `dev` add the profile
    links to `/yard/packages`, but not delete root's `image` link (mode
    `1775`). Nothing in the image depends on a project.
-4. The image copies in `yard-shell.nu`, `direnv/` and, last, `yard-start` and
-   `yard`, so changing them rebuilds only those layers, not the image package.
+4. The image copies in `yard-shell.nu`, `direnv/` and, last, `yard.nu`,
+   `yard` and `yard-start`, so changing them rebuilds only those layers, not the
+   image package.
 
 Each `yard` script runs at a different time: `yard-image` at the build, `yard-start`
 when a container starts, and `yard` when you use it. They share the paths in
 `yard-paths.nu`, and run on Nu from `/yard/packages/image`, which is also
 `dev`'s login shell.
+
+`yard`'s commands are in a module, `yard.nu`. Interactive Nu sessions load it, in
+`yard-shell.nu`: Tab completes the commands and their flags, and `yard list`
+gives a table to filter. They run in the session's own process, so an edited
+`yard.nu` needs a new session. The script `yard` runs the same commands for
+everything else, such as Bash, SSH commands and `nu -c`, and prints text.
 
 `/etc/os-release` names the OS `yard`, not NixOS nor like any distribution:
 tools that see those look for what a yard doesn't have, such as

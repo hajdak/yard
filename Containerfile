@@ -99,6 +99,7 @@ USER dev
 WORKDIR /home/dev
 
 # Last, as they change most often.
+COPY --chmod=644 src/yard.nu /yard/bin/
 COPY --chmod=755 src/yard src/yard-start /yard/bin/
 # Copies what a /nix volume lacks of the image package from /yard/nix, which
 # takes a moment if it has it all, and runs `yard-start entrypoint` with it.
