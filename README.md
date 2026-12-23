@@ -1,8 +1,8 @@
-<h1 align="center">
-  <img src="docs/logo.svg" alt="" width="128">
+<h3 align="center">
+  <img src="docs/logo.svg" alt="" width="160">
   <br />
   Yard
-</h1>
+</h3>
 
 <p align="center">
   Development containers you and your coding agents can live in.
