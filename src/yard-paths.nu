@@ -27,9 +27,9 @@ export const image_link = $packages_dir | path join 'image'
 # depth, and nix-collect-garbage old generations.
 #
 # A project's directory has:
-# - image: a link to the store path of the image its yard runs. The entrypoint
-#   copies the image package into /nix (see Containerfile), and `yard-start
-#   entrypoint` makes the link;
+# - image/: a link to the store path of the image its yard runs, named after
+#   the image's release. The entrypoint copies the image package into /nix (see
+#   Containerfile), and `yard-start entrypoint` makes the link;
 # - project/ and user/: its profiles, each with its generations. In
 #   directories of their own, as deleting a generation sets the time of the
 #   directory it's in;

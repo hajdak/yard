@@ -35,7 +35,8 @@ def --wrapped "main entrypoint" [...command: string] {
 def init [] {
   check-environment
   mkdir (project-dir)
-  link-profiles
+  link-packages-to-profiles
+  add-image-root
   mark-used
   install-profiles
   link-ssh-keys
@@ -57,20 +58,28 @@ def check-environment [] {
 
 # Link the project's profiles, project and user, into packages_dir. The
 # profiles needn't exist yet.
-def link-profiles [] {
+def link-packages-to-profiles [] {
   for name in [project user] {
     ln -sfn (profile-link $name) ($packages_dir | path join $name)
   }
 }
 
-# Mark this yard's project as used, for `yard clean`, which deletes those no
-# yard has used for a while: the time of its directory in /nix. With a link to
-# the image, a root that keeps it. `yard-start sshd` keeps the time current.
-def mark-used [] {
-  let dir = project-roots-dir
+# Add a root for the image package to the project's directory in /nix, which
+# keeps it there: a link named after the release, so `yard status` can show
+# that too. Then delete the root of the release this yard ran before.
+def add-image-root [] {
+  let dir = project-roots-dir | path join 'image'
+  let root = $dir | path join (image-release)
   mkdir $dir
-  ln -sfn (image-store-path) ($dir | path join 'image')
-  touch $dir
+  ln -sfn (image-store-path) $root
+  for old in (ls --all $dir | where name != $root) { rm $old.name }
+}
+
+# Mark this yard's project as used, for `yard clean`, which deletes those no
+# yard has used for a while: the time of its directory in /nix. `yard-start
+# sshd` keeps the time current.
+def mark-used [] {
+  touch (project-roots-dir)
 }
 
 # Install the profiles, which follow the flakes' lock files on every start.

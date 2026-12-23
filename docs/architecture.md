@@ -148,8 +148,8 @@ up for its project, from its environment, which has to name one:
 
 1. creates `~/work/<project>`;
 2. links `project` and `user` in `/yard/packages` to the project's profiles;
-3. links the image in the project's directory in `/nix`, and marks the project
-   as used, for `yard clean`;
+3. adds a root for the image package to the project's directory in `/nix`, and
+   marks the project as used, for `yard clean`;
 4. installs the profiles: a failure is reported and the container starts
    anyway, except in CI;
 5. links the SSH keys from `~/share/ssh`, without overwriting real key files,
@@ -216,7 +216,8 @@ with a directory for each project:
 ```
 /nix/var/nix/profiles/yard/
 └── <project>/                      # its time: when a yard last used it
-    ├── image                       → /nix/store/<version>-yard-image
+    ├── image/
+    │   └── <release>               → /nix/store/<version>-yard-image
     ├── project/
     │   ├── project                 → project-<n>-link
     │   └── project-<n>-link        → /nix/store/<hash>-yard-project
@@ -255,10 +256,11 @@ The package's store path is the image's version: its hash, such as
 `b8mdbjp6by8cfcrxw6s9gs4bznnky14a`, changes whenever `flake.nix` or
 `flake.lock` changes anything in the package, and stays the same otherwise, so
 two images built from the same flake have the same version and share it. Each
-project's directory in `/nix/var/nix/profiles/yard` has a root, `image`, for
-the one its yard last started with. An image no project has there any more
-is deleted by the next `yard clean`; a yard that starts from it again copies
-it in again.
+project's directory in `/nix/var/nix/profiles/yard` has a root,
+`image/<release>`, for the one its yard last started with, from which `yard
+status` shows both the release and the version. An image no project has there
+any more is deleted by the next `yard clean`; a yard that starts from it again
+copies it in again.
 
 So yards from different images run on one `/nix` side by side, each with its
 own Nix, Nu, tools and `/bin/sh`, and an image never changes what another

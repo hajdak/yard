@@ -360,22 +360,21 @@ def warn-clean [old_generations: bool] {
   }
 }
 
-# The projects in /nix: the version of the image each one's yard last ran,
-# its profiles, when a yard last used it, and whether it's this yard's.
+# The projects in /nix: the release and version of the image each one's yard
+# last ran, its profiles, when a yard last used it, and whether it's this
+# yard's.
 def projects []: nothing -> table {
   if not ($roots_dir | path exists) { return [] }
   ls --long --all $roots_dir
   | where type == dir
   | each {|dir|
     let name = $dir.name | path basename
-    let image = $dir.name | path join 'image'
+    let image_dir = $dir.name | path join 'image'
+    let image = if ($image_dir | path exists) { ls --long $image_dir | get --optional 0 }
     {
       project: $name
-      image: (
-        if ($image | path exists --no-symlink) {
-          ls --long --directory $image | get 0.target | path basename | str substring 0..31
-        }
-      )
+      release: (if $image != null { $image.name | path basename })
+      image: (if $image != null { $image.target | path basename | str substring 0..31 })
       profiles: (
         [project user]
         | where {|profile| $dir.name | path join $profile $profile | path exists --no-symlink }
