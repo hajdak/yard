@@ -17,14 +17,14 @@ def "main image" [
   podman build --tag $tag $root
 }
 
-# Build the image as yard:test, and run the checks of test.nu in it.
+# Build the image as yard:test, and run the checks of test/test in it.
 def "main test" [] {
   main image --tag $test_image
-  let container = podman run --detach ...(project-options) $test_image
+  let container = create-container []
   let passed = try {
-    # Copied, as the host's Podman can't mount a yard's files.
-    podman cp ($root | path join 'test.nu') $'($container):/tmp/test.nu'
-    podman exec $container nu /tmp/test.nu
+    podman cp ($root | path join 'test/test') $'($container):/tmp/test/test'
+    podman start $container | ignore
+    podman exec $container /tmp/test/test
     true
   } catch { false }
   if not $passed {
@@ -36,14 +36,46 @@ def "main test" [] {
 }
 
 # Build the image as yard:test, and run a command in it: by default a shell.
-def "main run" [...command: string] {
+#
+# `yard setup` in it clones and installs the project and dotfiles in test/.
+def --wrapped "main run" [...command: string] {
   main image --tag $test_image
   let command = if ($command | is-empty) { [nu --login] } else { $command }
   let terminal = if (is-terminal --stdin) { [--interactive --tty] } else { [] }
-  podman run --rm ...$terminal ...(project-options) $test_image ...$command
+  let container = create-container [--rm ...$terminal] ...$command
+  let interactive = if ($terminal | is-empty) { [] } else { [--interactive] }
+  podman start --attach ...$interactive $container
 }
 
-# What the image needs to start: a project, which isn't there to clone.
-def project-options []: nothing -> list<string> {
-  [--env YARD_PROJECT_NAME=test --env YARD_PROJECT_REPO=none]
+# Create a container of yard:test, with repositories of the project and the
+# dotfiles in test/ for `yard setup` to clone. Copied, as the host's Podman
+# can't mount a yard's files.
+def create-container [options: list<string>, ...command: string]: nothing -> string {
+  let repos = mktemp --directory --tmpdir
+  create-repo project $repos
+  create-repo dotfiles $repos --flake-dir '.config/yard'
+  let container = (
+    podman create ...$options
+      --env YARD_PROJECT_NAME=test
+      --env YARD_PROJECT_REPO=/tmp/test/project
+      --env YARD_DOTFILES_REPO=/tmp/test/dotfiles
+      $test_image ...$command
+  )
+  podman cp $'($repos)/.' $'($container):/tmp/test'
+  rm --recursive $repos
+  $container
+}
+
+# Make a Git repository of a directory in test/. Its flake gets Yard's
+# flake.lock, as its only input is the same: no other lock file to update.
+def create-repo [name: string, repos: string, --flake-dir: string = '.'] {
+  let repo = $repos | path join $name
+  cp --recursive ($root | path join 'test' $name) $repo
+  cp ($root | path join 'flake.lock') ($repo | path join $flake_dir)
+  git -C $repo init --quiet --initial-branch main
+  git -C $repo add --all
+  (
+    git -C $repo -c user.name=test -c user.email=test@localhost
+      -c commit.gpgSign=false commit --quiet --message test
+  )
 }

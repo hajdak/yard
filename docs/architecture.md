@@ -82,8 +82,14 @@ Where each comes from:
 
 In this repository, `src/` has the scripts and the configuration the image gets,
 `flake.nix` its packages, and `Containerfile` puts them together. `build`
-builds it, and tests it with `test.nu`, which runs inside the container, on
+builds it, and tests it with `test/test`, which runs inside the container, on
 the image's own Nu.
+
+The container is one of a project like any other, in `test/`: a project with a
+small SDK and a dev shell, and dotfiles with a small tool. `build` makes a Git
+repository of each and copies them in, for `yard setup` to clone, so the checks
+do what users do. Their flakes have the same only input as yard's, so they get
+its `flake.lock` rather than lock files of their own to update.
 
 The image is built from scratch: everything in it comes from the flake,
 including Nix. `docker.io/nixos/nix` only provides a Nix to download with,

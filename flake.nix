@@ -104,19 +104,20 @@
         }
       );
 
-      # To work on yard itself (.envrc): Nu for `build`, the same as the
-      # image's, and Podman, the host's in a yard. The image package doesn't
-      # depend on it.
+      # To work on yard itself (.envrc), what `build` needs: Nu, the same as the
+      # image's, Podman, the host's in a yard, and Git. The image package doesn't
+      # depend on it. Without a C compiler, as nothing here needs one.
       devShells = forAllSystems (
         system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
         in
         {
-          default = pkgs.mkShell {
+          default = pkgs.mkShellNoCC {
             packages = [
               pkgs.nushell
               pkgs.podman
+              pkgs.gitMinimal
             ];
           };
         }

@@ -12,4 +12,4 @@
 
 Never test on the shared `/nix`, above all not `yard clean`: `./build test`
 tests the image in a container of its own. Add checks for what you change to
-`test.nu`. To try something by hand: `./build run [command]`.
+`test/test`. To try something by hand: `./build run [command]`.

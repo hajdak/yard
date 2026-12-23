@@ -1,0 +1,184 @@
+#!/usr/bin/env nu
+# Checks an image from inside, in a container without volumes: `build test`
+# runs it. It deletes from /nix and writes to the home directory: never run it
+# in a yard you use.
+
+use std/assert
+
+const self = path self
+const roots = '/nix/var/nix/profiles/yard'
+
+# Before any check, also one run by itself: only `build` sets this repository.
+if $env.YARD_PROJECT_REPO? != '/tmp/test/project' {
+  error make --unspanned {msg: 'Not in a test container: use `./build test`.'}
+}
+
+# Run every check, in order: later ones use what earlier ones made. Each is a
+# process of its own, whose output is shown only if it fails.
+def main [] {
+  let failed = [start syntax mark setup ssh list workspace install clean-dry-run clean] | where {|name|
+    let result = ^$self $name | complete
+    if $result.exit_code == 0 {
+      print $'ok      ($name)'
+    } else {
+      print $'FAILED  ($name)' $result.stdout $result.stderr
+    }
+    $result.exit_code != 0
+  }
+  if ($failed | is-not-empty) { exit 1 }
+}
+
+# The container starts its SSH server.
+def "main start" [] {
+  for _ in 1..60 {
+    if (ssh-keyscan -p 2222 localhost | complete | get stdout | is-not-empty) { return }
+    sleep 500ms
+  }
+  error make --unspanned {msg: 'No SSH server on port 2222 after 30 seconds'}
+}
+
+# The scripts parse.
+def "main syntax" [] {
+  [
+    ...(glob /yard/bin/yard*)
+    /usr/share/nushell/vendor/autoload/yard-shell.nu
+  ]
+  | each {|script| assert (nu-check --debug $script) $script }
+  bash -n /yard/direnv/direnvrc
+}
+
+# The start marks the project as used, and keeps marking it. It adds the
+# image's root, in place of another version's, and yard status reads it.
+def "main mark" [] {
+  let dir = $roots | path join 'test'
+  assert ((ls --directory $dir | get 0.modified) > (date now) - 5min)
+
+  let version = open --raw /etc/os-release | from dotenv | get VERSION_ID
+  let target = link-target /yard/packages/image
+  let image_dir = $dir | path join 'image'
+  let root = {name: ($image_dir | path join $version), target: $target}
+  assert equal (ls --long $image_dir | select name target) [$root]
+  ln -s $target ($image_dir | path join '0.0.1')
+  nu -c 'source /yard/bin/yard-start; add-image-root'
+  assert equal (ls --long $image_dir | select name target) [$root]
+
+  let project = yard-call 'projects' | where project == 'test' | first
+  assert equal $project.version $version
+  assert equal $project.hash ($target | path basename | str substring 0..31)
+
+  let processes = ps --long | get command
+  print $processes
+  assert ($processes | any {|command| $command =~ 'sh -c while sleep 1h' })
+}
+
+# yard setup clones the project and the dotfiles, installs both profiles, and
+# has nothing to do the next time.
+def "main setup" [] {
+  yard setup
+  assert ('~/work/test/flake.nix' | path expand | path exists)
+  assert ('~/.config/yard/flake.nix' | path expand | path exists)
+  assert-tools
+
+  let second = yard setup | complete
+  print $second
+  assert equal $second.exit_code 0
+  assert str contains $second.stdout 'Nothing to clone'
+}
+
+# An SSH login works, with the yard's environment and the profiles' tools.
+def "main ssh" [] {
+  mkdir ~/share/ssh
+  let key = '~/share/ssh/id_ed25519' | path expand
+  ssh-keygen -q -t ed25519 -N '' -f $key
+  let output = (
+    ssh -p 2222 -i $key -o BatchMode=yes -o StrictHostKeyChecking=no dev@localhost
+      'yard status; lua -v; hello; print $env.YARD_PROJECT_NAME'
+  )
+  print $output
+  assert str contains $output 'Projects in /nix:'
+  assert str contains $output 'Lua 5'
+  assert str contains $output 'Hello, world!'
+  assert equal ($output | lines | last) 'test'
+}
+
+# yard list names the packages of the image and of both profiles.
+def "main list" [] {
+  for it in [[from package]; [image nushell] [project lua] [user hello]] {
+    assert ($it.package in (yard-call $'main list ($it.from)' | get name)) $it.from
+  }
+}
+
+# direnv loads the project's dev shell, and yard list workspaces shows it.
+def "main workspace" [] {
+  cd ~/work/test
+  let environment = direnv export json | from json
+  assert equal $environment.IN_NIX_SHELL 'impure'
+  assert ($environment.PATH | split row ':' | any {|dir| $dir =~ '^/nix/store/.*-lua-' })
+
+  let packages = yard-call 'main list workspaces'
+  print $packages
+  assert equal ($packages | select directory name) [{directory: $env.PWD, name: 'lua'}]
+}
+
+# yard install installs user even if project fails, and reports it.
+def "main install" [] {
+  rm --recursive ($roots | path join 'test/user')
+  'not a flake' | save --force ~/work/test/flake.nix
+  let result = yard install | complete
+  print $result
+  assert not equal $result.exit_code 0
+  assert str contains $result.stderr 'Failed to install project:'
+  assert-tools
+
+  git -C ~/work/test restore flake.nix
+  yard install
+  assert-tools
+}
+
+# yard clean --dry-run shows what's unused, and deletes nothing. Makes what
+# the next check deletes: projects old and recent, by the time of their
+# directory, and two workspaces of this one, one of them gone.
+def "main clean-dry-run" [] {
+  cd $roots
+  mkdir ~/work/test/a+b old/user old/workspaces/other recent/user recent/workspaces/other
+  touch ~/work/test/a+b/.envrc
+  mkdir 'test/workspaces/test+a%2Bb' test/workspaces/test+gone
+  touch --date '40 days ago' old test recent/workspaces/other
+  'unused' | save /tmp/unused
+  let unused = nix-store --add /tmp/unused
+
+  let before = glob **/*
+  let output = yard clean --dry-run
+  print $output
+  assert equal (glob **/*) $before
+  assert ($unused | path exists)
+  assert equal ($output | lines | where $it starts-with 'Would delete' | length) 2
+}
+
+# yard clean deletes unused projects, and this one's workspaces that are gone. It
+# keeps the tools and the environment in use.
+def "main clean" [] {
+  yard clean --old-generations
+  cd $roots
+  assert equal (ls | get name | sort) [recent test]
+  assert equal (ls recent/workspaces | get name) [recent/workspaces/other]
+  assert equal (ls test/workspaces | get name | sort) ['test/workspaces/test' 'test/workspaces/test+a%2Bb']
+  assert-tools
+  cd ~/work/test
+  assert str contains (direnv exec . lua -v) 'Lua 5'
+}
+
+def link-target [link: string]: nothing -> string {
+  ls --long --directory $link | get 0.target
+}
+
+# The tools of both profiles run.
+def assert-tools [] {
+  assert str contains (^/yard/packages/project/bin/lua -v) 'Lua 5'
+  assert equal (^/yard/packages/user/bin/hello) 'Hello, world!'
+}
+
+# What a function of yard returns, as data.
+def yard-call [call: string]: nothing -> any {
+  nu -c $'source /yard/bin/yard; ($call) | to json' | from json
+}

@@ -676,8 +676,8 @@ How yard works inside, and why, is in
 
 ### Build and test the image
 
-`build` needs Nu and Podman. In a yard with [access to the host's
-Podman](#run-containers-from-a-yard), a checkout in `~/work` has both, from its
+`build` needs Nu, Podman and Git. In a yard with [access to the host's
+Podman](#run-containers-from-a-yard), a checkout in `~/work` has them, from its
 dev shell.
 
 ```nu
@@ -688,6 +688,10 @@ dev shell.
 
 `test` and `run` use a container without volumes, so they don't touch your
 store or home. CI runs `./build test` on every push.
+
+Both containers have a small project and dotfiles of their own, from `test/`,
+with `lua` and `hello`. Nothing is cloned yet, as on a new machine: in
+`./build run`, start with `yard setup`. It needs the network, as do the tests.
 
 To try a local build in a project, set its `image:` to
 `localhost/yard:latest`.
