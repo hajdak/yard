@@ -1,5 +1,5 @@
 # Builds the image on every push, for both architectures, and tests it (see
-# test.sh). It pushes nothing: release.yaml does, for a version tag.
+# build). It pushes nothing: release.yaml does, for a version tag.
 name: CI
 
 on:
@@ -19,28 +19,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-26.04
-          - arch: arm64
-            runner: ubuntu-26.04-arm
+        runner: [ubuntu-26.04, ubuntu-26.04-arm]
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
 
-      - uses: docker/setup-buildx-action@v4
+      - uses: cachix/install-nix-action@v32
 
-      # Into the runner's Docker, as yard:test. The cache is release.yaml's
-      # too, so a release of a commit on main reuses its layers.
-      - name: Build
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Containerfile
-          load: true
-          tags: yard:test
-          cache-from: type=gha,scope=yard-${{ matrix.arch }}
-          cache-to: type=gha,scope=yard-${{ matrix.arch }},mode=max
-
-      - name: Test
-        run: ENGINE=docker ./test.sh yard:test
+      # Only Nu from the flake, as its lock file pins it, not the dev shell:
+      # its Podman would hide the runner's, which is set up to run containers.
+      - name: Build and test
+        run: nix shell --inputs-from path:. nixpkgs#nushell --command ./build test

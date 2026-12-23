@@ -566,30 +566,31 @@ containers](#running-containers).
 
 #### Building the image
 
-In a checkout of this repository, build the image:
+In a checkout of this repository, `build` builds the image. It needs Nu and
+Podman, which the repository's dev shell has: in `~/work` in a yard, direnv
+loads it, as in any [workspace](#workspaces).
 
 ```nu
-podman build -t yard .
+./build image  # build it, as localhost/yard:latest
+./build test   # build it as yard:test, and test it
+./build run    # build it as yard:test, and open a shell in it
 ```
 
-It's `localhost/yard:latest`; name it as a project's `image:` to use it, or
-with a variable that defaults to a release, such as
+`test` and `run` use a container with a `/nix` and a home of its own, which is
+removed at the end. CI runs `./build test` on every push
+(`.github/workflows/ci.yaml`).
+
+Name `localhost/yard:latest` as a project's `image:` to use it, or with a
+variable that defaults to a release, such as
 `${YARD_IMAGE:-ghcr.io/hajdak/yard:1.2.3}`, set to it only where you want the
 local build. A local build's release is `dev`.
 
-To test an image, in a container with a `/nix` of its own, as CI does on every
-push (`.github/workflows/ci.yaml`):
+To update the image's tools, update the lock file first, then build. As a path
+(`path:.`), as Nix can't open a SHA-256 Git repository such as this one:
 
 ```nu
-podman build -t yard:test .
-./test.sh yard:test
-```
-
-To update the image's tools, update the lock file first, then build:
-
-```nu
-nix flake update   # the latest nixpkgs
-podman build -t yard .
+nix flake update --flake path:.  # the latest nixpkgs
+./build test
 ```
 
 The build fails with a message if the nixpkgs revision has no statically

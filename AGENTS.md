@@ -10,15 +10,6 @@
 
 ## Testing
 
-Never test on the shared `/nix`, above all not `yard clean`. Use a container
-without volumes:
-
-```sh
-nu -c 'nu-check --debug yard'  # each changed script
-podman build -t yard:test .
-./test.sh yard:test  # extend it with what you change
-podman rmi yard:test
-```
-
-`podman` is the host's: copy files in with `podman cp`, as it can't mount them
-from a yard.
+Never test on the shared `/nix`, above all not `yard clean`: `./build test`
+tests the image in a container of its own. Add checks for what you change to
+`test.nu`. To try something by hand: `./build run [command]`.

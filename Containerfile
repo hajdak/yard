@@ -56,7 +56,7 @@ ENV LANG=C.UTF-8
 # Terminal descriptions, including those of newer terminals (see flake.nix).
 ENV TERMINFO_DIRS=/yard/packages/image/share/terminfo
 # direnv's configuration: nix-direnv, roots under /nix and ~/work trusted (see
-# direnv/).
+# src/direnv/).
 ENV DIRENV_CONFIG=/yard/direnv
 
 # Everything yard adds is in /yard (see docs/architecture.md): in
@@ -86,20 +86,20 @@ COPY --from=bootstrap /out/yard /yard
 # in exec form. YARD_VERSION is the release's version, such as 1.2.3, which
 # the release workflow passes; dev for a local build. Declared here, so a new
 # version reruns only this and what follows, not the image package's layers.
-COPY --chmod=644 yard-paths.nu /yard/bin/
-COPY --chmod=755 yard-image /yard/bin/
+COPY --chmod=644 src/yard-paths.nu /yard/bin/
+COPY --chmod=755 src/yard-image /yard/bin/
 ARG YARD_VERSION=dev
 RUN ["yard-image", "provision"]
 # Setup of interactive Nu sessions: the container's environment, from
 # /etc/environment, and each workspace's, with direnv.
-COPY yard-shell.nu /usr/share/nushell/vendor/autoload/
+COPY src/yard-shell.nu /usr/share/nushell/vendor/autoload/
 # direnv's configuration (DIRENV_CONFIG).
-COPY direnv/ /yard/direnv/
+COPY src/direnv/ /yard/direnv/
 USER dev
 WORKDIR /home/dev
 
 # Last, as they change most often.
-COPY --chmod=755 yard yard-start /yard/bin/
+COPY --chmod=755 src/yard src/yard-start /yard/bin/
 # Copies what a /nix volume lacks of the image package from /yard/nix, which
 # takes a moment if it has it all, and runs `yard-start entrypoint` with it.
 # Exec form, without a shell: there's none before the copy. Only for this copy,

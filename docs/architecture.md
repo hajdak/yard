@@ -81,6 +81,11 @@ Where each comes from:
 
 ## How the image is built
 
+In this repository, `src/` has the scripts and the configuration the image gets,
+`flake.nix` its packages, and `Containerfile` puts them together. `build`
+builds it, and tests it with `test.nu`, which runs inside the container, on
+the image's own Nu.
+
 The image is built from scratch: everything in it comes from the flake,
 including Nix. `docker.io/nixos/nix` only provides a Nix to download with,
 and none of its store ends up in the image.
@@ -277,7 +282,7 @@ changes, so it also notices edits to `.envrc` or `flake.lock`. Variables
 direnv unsets are removed rather than set to null, and `PATH` stays a list.
 
 direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
-`direnv/` in this repository), not the dotfiles':
+`src/direnv/` in this repository), not the dotfiles':
 
 - every `.envrc` under `~/work` is trusted, so a new worktree needs no
   `direnv allow`;

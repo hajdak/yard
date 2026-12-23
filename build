@@ -1,0 +1,49 @@
+#!/usr/bin/env nu
+# Builds the yard image, and tests and runs it in containers without volumes,
+# so on a /nix of their own. Podman is the host's in a yard, and the runner's
+# in CI.
+
+const root = path self .
+const test_image = 'yard:test'
+
+def main [] {
+  help main
+}
+
+# Build the image.
+def "main image" [
+  --tag: string = 'yard' # Its name: localhost/yard:latest by default
+] {
+  podman build --tag $tag $root
+}
+
+# Build the image as yard:test, and run the checks of test.nu in it.
+def "main test" [] {
+  main image --tag $test_image
+  let container = podman run --detach ...(project-options) $test_image
+  let passed = try {
+    # Copied, as the host's Podman can't mount a yard's files.
+    podman cp ($root | path join 'test.nu') $'($container):/tmp/test.nu'
+    podman exec $container nu /tmp/test.nu
+    true
+  } catch { false }
+  if not $passed {
+    print --stderr 'The log of the container:'
+    podman logs $container
+  }
+  podman rm --force --time 1 $container | ignore
+  if not $passed { exit 1 }
+}
+
+# Build the image as yard:test, and run a command in it: by default a shell.
+def "main run" [...command: string] {
+  main image --tag $test_image
+  let command = if ($command | is-empty) { [nu --login] } else { $command }
+  let terminal = if (is-terminal --stdin) { [--interactive --tty] } else { [] }
+  podman run --rm ...$terminal ...(project-options) $test_image ...$command
+}
+
+# What the image needs to start: a project, which isn't there to clone.
+def project-options []: nothing -> list<string> {
+  [--env YARD_PROJECT_NAME=test --env YARD_PROJECT_REPO=none]
+}

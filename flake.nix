@@ -1,5 +1,5 @@
 {
-  description = "Yard: everything the image is made of";
+  description = "Yard: everything the image is made of, and what building it takes";
 
   # The same in every project, as the image is. The image package's store
   # path is the image's version (see docs/architecture.md).
@@ -99,6 +99,24 @@
               (nix-direnv.override {
                 nix = writeShellScriptBin "nix" ''exec /yard/bin/nix "$@"'';
               })
+            ];
+          };
+        }
+      );
+
+      # To work on yard itself (.envrc): Nu for `build`, the same as the
+      # image's, and Podman, the host's in a yard. The image package doesn't
+      # depend on it.
+      devShells = forAllSystems (
+        system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in
+        {
+          default = pkgs.mkShell {
+            packages = [
+              pkgs.nushell
+              pkgs.podman
             ];
           };
         }
