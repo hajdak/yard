@@ -1,7 +1,7 @@
 # Architecture
 
-How yard works inside. How to use it, and what its terms mean, is in
-[README.md](../README.md).
+How yard works inside, and why. How to use it is in [README.md](../README.md),
+and so is [what its terms mean](../README.md#terms).
 
 ## Everything in /yard
 
@@ -58,13 +58,12 @@ project's at every start. Each flake's `flake.lock` pins nixpkgs, so every
 machine and CI run gets the same versions.
 
 `user` is the same in every project, so its flake is in the dotfiles
-repository rather than in each project. The coding agents are updated there
-once for all projects, and the daily updates never touch a project's
-repository or image build. Each of the flake's inputs keeps its own nixpkgs:
-the agents use llm-agents.nix's, which that project builds, tests and caches
-them with, and the other tools `nixos-unstable`. The store keeps once whatever
-the nixpkgs revisions, the one for `project` included, have in common, so
-close revisions cost little extra space.
+repository rather than in each project. Updating the coding agents there never
+touches a project's repository, nor the image. Each of the flake's inputs
+keeps its own nixpkgs: the agents use llm-agents.nix's, which that project
+builds, tests and caches them with, and the other tools `nixos-unstable`. The
+store keeps once whatever the nixpkgs revisions, the one for `project`
+included, have in common, so close revisions cost little extra space.
 
 The agents' binary cache is set in `~/.config/nix/nix.conf`, in the dotfiles
 too, rather than in the image: it belongs to the flake that needs it. Nix
@@ -116,7 +115,7 @@ and none of its store ends up in the image.
 4. The image copies in `yard-shell.nu`, `direnv/` and, last, `yard-start` and
    `yard`, so changing them rebuilds only those layers, not the image package.
 
-Each script runs at a different time: `yard-image` at the build, `yard-start`
+Each `yard` script runs at a different time: `yard-image` at the build, `yard-start`
 when a container starts, and `yard` when you use it. They share the paths in
 `yard-paths.nu`, and run on Nu from `/yard/packages/image`, which is also
 `dev`'s login shell.
@@ -137,15 +136,15 @@ Nix in `/yard/bin` is nixpkgs' `nixStatic`, from the same nixpkgs as the rest,
 so it runs from outside `/nix`, which a volume hides. Hydra builds and caches
 it, but it's not among the jobs a channel waits for: a nixpkgs revision it
 failed for has none in the cache. The build gets it from the cache only
-(`--max-jobs 0`), so it fails then, with a message, instead of building it
-with a musl toolchain for an hour or more.
+(`--max-jobs 0`), so it fails then, with a message, instead of building it and
+a musl toolchain, which takes long.
 
 ## Container start
 
 The entrypoint, `nix shell /yard/packages/image --command yard-start
 entrypoint`, first copies what `/nix` lacks of the image package (see [Image
 versions](#image-versions)). Then `yard-start entrypoint` sets the container
-up for its project, from its environment:
+up for its project, from its environment, which has to name one:
 
 1. creates `~/work/<project>`;
 2. links `project` and `user` in `/yard/packages` to the project's profiles;
@@ -168,10 +167,10 @@ command.
 
 ### The environment of sessions
 
-The container's environment (`PATH`, the `YARD_*` variables, `NIX_LD`,
-`LANG`, `TZ`, `TERMINFO_DIRS`, `DIRENV_CONFIG` and the like) is what
-`podman exec` and Dev Containers get. Not everything inherits it, so `yard
-entrypoint` writes it to `/etc/environment` too:
+The container's environment (`PATH`, the `YARD_*` variables, `NIX_LD`, `LANG`,
+`TZ`, `TERMINFO_DIRS`, `DIRENV_CONFIG` and the like) is what `podman exec` and
+Dev Containers get. Not everything inherits it, so `yard-start entrypoint`
+writes it to `/etc/environment` too:
 
 - sshd passes it to SSH sessions with `SetEnv`;
 - tools such as Rex read `/etc/environment` for SSH remotes, and see only
