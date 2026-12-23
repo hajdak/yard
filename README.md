@@ -31,6 +31,9 @@ and your coding agents are there, in the versions you chose.
 - **Reproducible.** Every commit pins its dependencies in a lock file. Go back
   to any commit in a project's history, and build it with the exact ones it had
   back then.
+- **Declarative.** List the tools a project needs in one file. Yard downloads
+  them and sets them up, on `PATH` and with the variables they need, such as
+  `JAVA_HOME`. No install steps to follow.
 - **Nothing to build.** One image serves every project. A project only adds a
   few short files, which say what tools it needs.
 - **The same everywhere.** Lock files pin every tool, so your laptop, your
