@@ -46,8 +46,9 @@ below are lists of packages to edit.
 
 ## Getting started
 
-In the examples, replace `<project>` with your project's name, `<port>` with
-a free port, different for each project, and `<you>` with your GitHub name.
+In the examples, replace `<project>` with your project's name, `<port>` with a
+free port, different for each project, and the `git@example.com` addresses with
+those of your repositories.
 
 The examples use Podman. With Docker, leave `userns_mode` and `security_opt` out
 of `compose.yaml`: they're for Podman.
@@ -91,9 +92,9 @@ services:
       - label=disable
     environment:
       YARD_PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
-      YARD_PROJECT_REPO: git@github.com:<you>/<project>.git
+      YARD_PROJECT_REPO: git@example.com:<project>.git
       # Optional: your dotfiles, with your own tools.
-      YARD_DOTFILES_REPO: git@github.com:<you>/dotfiles.git
+      YARD_DOTFILES_REPO: git@example.com:dotfiles.git
     init: true
     volumes:
       - yard:/home/dev
@@ -513,7 +514,7 @@ Podman machine that sees less](#limit-what-podman-can-reach).
 
 With `ForwardAgent`, Git in a yard uses your machine's keys while you're
 connected. For agents that push when you aren't, or for Dev Containers, create
-a key for yards, and add its public half to GitHub:
+a key for yards, and add its public half to your Git host:
 
 ```sh
 ssh-keygen -t ed25519 -f ~/share/ssh/id_ed25519_yard
