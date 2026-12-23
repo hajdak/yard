@@ -5,6 +5,8 @@ name: CI
 on:
   push:
     branches: ['**']
+  # By hand, from GitHub's Actions page.
+  workflow_dispatch:
 
 permissions:
   contents: read
