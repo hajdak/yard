@@ -1,7 +1,7 @@
 # Only a Nix to download with: none of this image's store ends up in the yard
 # image. It gets the nix and image packages of flake.nix (nixpkgs as pinned by
-# flake.lock).
-FROM docker.io/nixos/nix:latest AS bootstrap
+# flake.lock). By its version, so a new Nix doesn't change the build by itself.
+FROM docker.io/nixos/nix:2.36.1 AS bootstrap
 
 ENV NIX_CONFIG="experimental-features = nix-command flakes"
 # Into /out/yard, so the image's /yard gets the files the build used. Nix
