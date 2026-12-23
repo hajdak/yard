@@ -62,7 +62,7 @@ def "main mark" [] {
   nu -c 'source /yard/bin/yard-start; add-image-root'
   assert equal (ls --long $image_dir | select name target) [$root]
 
-  let project = yard-call 'projects' | where project == 'test' | first
+  let project = yard-call 'status projects' | where project == 'test' | first
   assert equal $project.version $version
   assert equal $project.hash ($target | path basename | str substring 0..31)
 
@@ -106,13 +106,14 @@ def "main ssh" [] {
 # comes first.
 def "main completions" [] {
   let output = nu --execute r#'
-    ['yard cl' 'yard list ' 'yard clean --'] | each { commandline complete | sort } | to nuon | print
+    ['yard cl' 'yard list ' 'yard status ' 'yard clean --'] | each { commandline complete | sort } | to nuon | print
     exit
   '#
   print $output
   assert equal ($output | lines | last | from nuon) [
     ['yard clean']
     ['yard list image' 'yard list project' 'yard list user' 'yard list workspaces']
+    ['yard status profiles' 'yard status projects' 'yard status workspaces' 'yard status yard']
     [--days --dry-run --help --old-generations]
   ]
 }

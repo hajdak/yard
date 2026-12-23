@@ -135,13 +135,22 @@ export def "update user" [] {
 
 # Show the state of this yard, and of the /nix it shares with other yards.
 #
-# The projects, their images and profiles, and when a running yard last used
-# them (`yard clean` deletes those unused for 30 days, by default), and the
-# workspaces' environments.
+# Each part is a command of its own, which gives data to filter.
 export def status [] {
+  print (status yard | table)
+  print 'Profiles:'
+  print (status profiles | table)
+  print 'Projects in /nix:'
+  print (status projects | table)
+  print 'Workspaces in /nix:'
+  print (status workspaces | table)
+}
+
+# Show this yard: its image, project and repository.
+export def "status yard" []: nothing -> record {
   let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
   let flake = (project-dir) | path join 'flake.nix'
-  print ({
+  {
     version: (image-version)
     hash: (image-hash)
     nixpkgs: $'($nixpkgs.rev | str substring 0..11), ($nixpkgs.lastModified * 1_000_000_000 | into datetime | format date '%Y-%m-%d')'
@@ -149,19 +158,27 @@ export def status [] {
     repository: $env.YARD_PROJECT_REPO
     'project flake': (if ($flake | path exists) { $flake } else { 'none: run `yard setup`' })
     ci: ($env.CI? == 'true')
-  } | table)
+  }
+}
 
-  print 'Profiles:'
-  print ([project user] | each {|name| profile-status $name } | table)
-  print 'Projects in /nix:'
-  print (projects | table)
-  print 'Workspaces in /nix:'
-  print (
-    workspaces
-    | select project directory 'last loaded'
-    | sort-by project directory
-    | table
-  )
+# Show this project's profiles, with their current generations.
+export def "status profiles" []: nothing -> table {
+  [project user] | each {|name| profile-status $name }
+}
+
+# Show the projects in /nix, with their images and profiles.
+#
+# And when a running yard last used them: `yard clean` deletes those unused for
+# 30 days, by default.
+export def "status projects" []: nothing -> table {
+  projects
+}
+
+# Show the workspaces in /nix with an environment, of every project.
+export def "status workspaces" []: nothing -> table {
+  workspaces
+  | select project directory 'last loaded'
+  | sort-by project directory
 }
 
 # A profile of this project: its current generation and when it was set.

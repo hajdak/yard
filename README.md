@@ -395,7 +395,8 @@ yard history               # what each install changed
 ```
 
 In the yard's shell, `yard list` gives a table: `yard list | where name =~ git`.
-Nu scripts get it with `use /yard/bin/yard.nu`.
+So do the parts of `yard status`, such as `yard status projects`. Nu scripts get
+them with `use /yard/bin/yard.nu`.
 
 ### Free disk space
 
@@ -624,6 +625,7 @@ and flags.
 | `yard install [project\|user]` | Install what the lock files name |
 | `yard update [project\|user]` | Update the lock files |
 | `yard status` | This yard, and what's in the shared store |
+| `yard status [yard\|profiles\|projects\|workspaces]` | One part of it, as data in Nu |
 | `yard list [image\|project\|user]` | Installed packages, with versions |
 | `yard list workspaces` | The packages of each of the project's workspaces |
 | `yard history [project\|user]` | What each install changed |

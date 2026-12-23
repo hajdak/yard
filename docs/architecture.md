@@ -129,9 +129,10 @@ when a container starts, and `yard` when you use it. They share the paths in
 
 `yard`'s commands are in a module, `yard.nu`. Interactive Nu sessions load it, in
 `yard-shell.nu`: Tab completes the commands and their flags, and `yard list`
-gives a table to filter. They run in the session's own process, so an edited
-`yard.nu` needs a new session. The script `yard` runs the same commands for
-everything else, such as Bash, SSH commands and `nu -c`, and prints text.
+and the parts of `yard status` give data to filter. They run in the session's own
+process, so an edited `yard.nu` needs a new session. The script `yard` runs the
+same commands for everything else, such as Bash, SSH commands and `nu -c`, and
+prints text.
 
 `/etc/os-release` names the OS `yard`, not NixOS nor like any distribution:
 tools that see those look for what a yard doesn't have, such as
