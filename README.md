@@ -585,11 +585,10 @@ variable that defaults to a release, such as
 `${YARD_IMAGE:-ghcr.io/hajdak/yard:1.2.3}`, set to it only where you want the
 local build. A local build's release is `dev`.
 
-To update the image's tools, update the lock file first, then build. As a path
-(`path:.`), as Nix can't open a SHA-256 Git repository such as this one:
+To update the image's tools, update the lock file first, then build:
 
 ```nu
-nix flake update --flake path:.  # the latest nixpkgs
+nix flake update  # the latest nixpkgs
 ./build test
 ```
 

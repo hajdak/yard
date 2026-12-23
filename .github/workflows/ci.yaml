@@ -29,4 +29,4 @@ jobs:
       # Only Nu from the flake, as its lock file pins it, not the dev shell:
       # its Podman would hide the runner's, which is set up to run containers.
       - name: Build and test
-        run: nix shell --inputs-from path:. nixpkgs#nushell --command ./build test
+        run: nix shell --inputs-from . nixpkgs#nushell --command ./build test
