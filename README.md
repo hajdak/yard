@@ -24,9 +24,10 @@
 
 ## About
 
-Yard gives each of your projects a container to work in, for days at a time.
-Connect over SSH or as a Dev Container, and the project's SDKs, your own tools
-and your coding agents are there, in the versions you chose.
+Yard gives each of your projects a container to work in: a throwaway one, or one
+you keep for days at a time. Connect over SSH or as a Dev Container, and the
+project's SDKs, your own tools and your coding agents are there, in the versions
+you chose.
 
 - **Reproducible.** Every commit pins its dependencies in a lock file. Go back
   to any commit in a project's history, and build it with the exact ones it had
