@@ -14,18 +14,31 @@ const sshd_config = $ssh_config_dir | path join 'sshd_config'
 # sshd runs as dev, so it can't bind port 22 and can only log in dev.
 const sshd_port = 2222
 
+# Variables of a process or a session, not of the container.
+const session_variables = [
+  HOME PWD OLDPWD SHLVL SHELL USER LOGNAME HOSTNAME TERM TERM_PROGRAM _ container
+]
+
 def main [] {
   help main
 }
 
-# Container entrypoint, run by the image: set it up, then run its command.
+# Container entrypoint, run by the image: set it up, then run its command, in the
+# project's directory.
 #
-# The command is by default `yard-start sshd`. Run by `nix shell` (see
-# Containerfile), which puts the image package in front of PATH: remove it, so
-# the profiles come first again, and /yard/packages/image stands for it.
+# The command is by default `yard-start command`. Any other, such as CI's, gets
+# the environment of the project's checkout, but for yard's own.
+#
+# Run by `nix shell` (see Containerfile), which puts the image package in front
+# of PATH: remove it, so the profiles come first again, and
+# /yard/packages/image stands for it.
 def --wrapped "main entrypoint" [...command: string] {
   $env.PATH = $env.PATH | where {|dir| not ($dir | str starts-with '/nix/store/') }
   init
+  cd (project-dir)
+  if $command.0? not-in [yard yard-start] and ('.envrc' | path exists) {
+    exec direnv exec . ...$command
+  }
   exec ...$command
 }
 
@@ -77,7 +90,7 @@ def add-image-root [] {
 
 # Mark this yard's project as used, for `yard clean`, which deletes those no
 # yard has used for a while: the time of its directory in /nix. `yard-start
-# sshd` keeps the time current.
+# command` keeps the time current.
 def mark-used [] {
   touch (project-roots-dir)
 }
@@ -128,19 +141,24 @@ def create-host-key [] {
   }
 }
 
-# The container's environment, for what doesn't inherit it: sshd passes it to
+# The container's environment, with what compose.yaml adds, but without what
+# belongs to a process or session. For what doesn't inherit it: sshd passes it to
 # SSH sessions with SetEnv, Nu sessions read /etc/environment (see
 # yard-shell.nu), and so do tools such as Rex for SSH remotes, which see only
-# that and PATH. Nu keeps PATH as a list: joined, as other programs expect it.
+# that and PATH. As this process got it, without what Nu adds to $env, but with
+# the PATH that `main entrypoint` set.
 def session-environment []: nothing -> record {
-  $env
-  | (select --optional YARD_PROJECT_NAME YARD_PROJECT_REPO YARD_DOTFILES_REPO
-      CONTAINER_HOST PATH NIX_CACHE_HOME NIX_LD NIX_LD_LIBRARY_PATH SSL_CERT_FILE
-      LANG TZ TERMINFO_DIRS DIRENV_CONFIG)
-  | compact
-  | update PATH { str join (char esep) }
+  open --raw /proc/self/environ
+  | split row (char nul)
+  | compact --empty
+  | split column --number 2 '=' name value
+  | transpose --header-row --as-record
+  | reject --optional ...$session_variables
+  | update PATH ($env.PATH | str join (char esep))
 }
 
+# Each variable as JSON, whose quotes and escapes sshd reads too, but for a line
+# break, which stays \n.
 def write-sshd-config [session_env: record] {
   $'
   Port ($sshd_port)
@@ -151,21 +169,22 @@ def write-sshd-config [session_env: record] {
   PasswordAuthentication no
   KbdInteractiveAuthentication no
   AllowAgentForwarding yes
+  AcceptEnv TERM_PROGRAM
   Subsystem sftp internal-sftp
-  SetEnv ($session_env | items {|name, value| $'"($name)=($value)"' } | str join ' ')
+  SetEnv ($session_env | items {|name, value| $'($name)=($value)' | to json } | str join ' ')
   ' | str dedent | save --force $sshd_config
 }
 
-# Run the SSH server in the foreground: the image's default command.
+# The image's default command: run the SSH server, in the foreground.
 #
-# In the background, it marks the project as used every hour (see mark-used),
-# as a yard that runs is in use, however long ago it started. With sh, as Nu's
-# own jobs end at exec. Every hour, not day: sleep stands still while the
-# computer sleeps.
+# In the background, it marks the project as used every minute (see
+# mark-used), as a yard that runs is in use, however long ago it started. With
+# sh, as Nu's own jobs end at exec. Every minute, as sleep stands still while the
+# computer sleeps: after a long one, another yard's `yard clean` could come first.
 #
 # By its absolute path: sshd re-executes itself for each connection, and
 # refuses to start without one.
-def "main sshd" [] {
-  sh -c 'while sleep 1h; do touch -c "$0"; done &' (project-roots-dir)
+def "main command" [] {
+  sh -c 'while sleep 1m; do touch -c "$0"; done &' (project-roots-dir)
   exec (which sshd | get 0.path) -D -e -f $sshd_config
 }

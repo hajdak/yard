@@ -1,0 +1,5 @@
+# Only what the Containerfile copies, so the build doesn't send Podman the rest.
+*
+!flake.nix
+!flake.lock
+!src

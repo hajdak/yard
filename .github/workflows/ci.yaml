@@ -1,5 +1,6 @@
 # Builds the image on every push, for both architectures, and tests it (see
-# build). It pushes nothing: release.yaml does, for a version tag.
+# build). It pushes nothing: release.yaml does, for a version tag, after running
+# this.
 name: CI
 
 on:
@@ -7,6 +8,8 @@ on:
     branches: ['**']
   # By hand, from GitHub's Actions page.
   workflow_dispatch:
+  # By release.yaml.
+  workflow_call:
 
 permissions:
   contents: read

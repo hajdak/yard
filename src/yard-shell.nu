@@ -12,7 +12,7 @@
 # entries that are missing, in front, keeping the order of those that are
 # there.
 do --env {
-  let yard_env = open --raw /etc/environment | from dotenv
+  let yard_env = %open --raw /etc/environment | from dotenv
   load-env ($yard_env | reject --optional ...($env | columns))
   let path = $env.PATH | split row (char esep)
   $env.PATH = $yard_env.PATH? | default '' | split row (char esep) | compact --empty
@@ -25,7 +25,7 @@ do --env {
 # one, and unloads it on leaving. It reports what changed as JSON: null for a
 # variable to unset, and PATH as one string.
 $env.config.hooks.pre_prompt = $env.config.hooks.pre_prompt? | default [] | append {||
-  let changes = direnv export json | from json | default {}
+  let changes = ^direnv export json | from json | default {}
   let unset = $changes | columns | where {|name| ($changes | get $name) == null }
   hide-env --ignore-errors ...$unset
   load-env ($changes | reject ...$unset)
@@ -35,10 +35,22 @@ $env.config.hooks.pre_prompt = $env.config.hooks.pre_prompt? | default [] | appe
 }
 
 # Yard's welcome in place of Nu's full one, the default, unless the user's
-# config chose another or none.
+# config chose another or none. In the logo's colors, the robot's orange and
+# the grass's green, and with yard's icon, two letters wide, in terminals known
+# to show images with the Kitty graphics protocol. Over SSH, TERM_PROGRAM
+# comes only from a client that sends it (SendEnv).
 if $env.config.show_banner in [true full] {
   $env.config.show_banner = false
-  print $'Welcome to the ($env.YARD_PROJECT_NAME) yard. For help: yard --help'
+  let shows_images = (
+    $env.TERM_PROGRAM? in [rex ghostty WezTerm iTerm.app WarpTerminal]
+    or $env.TERM? in [xterm-ghostty xterm-kitty]
+  )
+  let icon = if $shows_images {
+    $"\e_Ga=T,f=100,q=2,c=2,r=1;(%open --raw /yard/icon.png | encode base64)\e\\ "
+  }
+  let project = $"(ansi '#ff951a')($env.YARD_PROJECT_NAME)(ansi reset)"
+  let yard = $"(ansi '#74c862')yard(ansi reset)"
+  print $'($icon)Welcome to the ($project) ($yard). For help: yard --help'
 }
 
 # yard's commands, in the session itself, so Tab completes them and their flags,

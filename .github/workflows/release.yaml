@@ -1,6 +1,6 @@
 # Releases the yard image: a version tag pushed to GitHub, such as v1.2.3,
-# builds it for both architectures and pushes it to ghcr.io/<owner>/yard as
-# 1.2.3, 1.2, 1 and latest (see README.md). A pre-release, such as
+# tests it, builds it for both architectures and pushes it to ghcr.io/<owner>/yard as
+# 1.2.3, 1.2, 1 and latest (see docs/develop.md). A pre-release, such as
 # v1.3.0-rc.1, only as itself.
 name: Release
 
@@ -17,10 +17,16 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  test:
+    uses: ./.github/workflows/ci.yaml
+    permissions:
+      contents: read
+
   # Each architecture on a runner of its own, natively: the image builds Nix
   # derivations, which under QEMU would take many times as long. Pushed by
   # digest only; `merge` tags them together.
   build:
+    needs: test
     strategy:
       matrix:
         include:

@@ -8,6 +8,10 @@ use ./yard-paths.nu *
 # The user profile's flake, in the dotfiles.
 const user_flake = $home_dir | path join '.config/yard'
 
+# Nix's cache (NIX_CACHE_HOME), and the size from which `yard clean` deletes it.
+const cache_dir = '/nix/cache'
+const max_cache_size = 1GB
+
 # Clone the dotfiles and the project, and install their profiles.
 #
 # Dotfiles repo in home dir and project repo in work dir, then the profiles
@@ -19,7 +23,7 @@ export def setup [] {
   # Cloned once it has a commit: a fetch that failed leaves .git without one,
   # and the next run finishes it.
   let has_dotfiles = (
-    do { git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
+    do { ^git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
   ) == 0
   if $has_dotfiles {
     print $'The dotfiles are already in ($home_dir).'
@@ -27,13 +31,13 @@ export def setup [] {
     print 'No YARD_DOTFILES_REPO, so no dotfiles to clone.'
   } else {
     print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'
-    cd $home_dir
-    git init --initial-branch main
-    let set_remote = if 'origin' in (git remote | lines) { 'set-url' } else { 'add' }
-    git remote $set_remote origin $env.YARD_DOTFILES_REPO
-    git fetch
-    git checkout --track --force origin/main
-    git config status.showUntrackedFiles no
+    %cd $home_dir
+    ^git init --initial-branch main
+    let set_remote = if 'origin' in (^git remote | lines) { 'set-url' } else { 'add' }
+    ^git remote $set_remote origin $env.YARD_DOTFILES_REPO
+    ^git fetch
+    ^git checkout --track --force origin/main
+    ^git config status.showUntrackedFiles no
     $cloned ++= [user]
   }
 
@@ -42,8 +46,8 @@ export def setup [] {
     print $'The project is already in ($project_dir).'
   } else {
     print $'Cloning project from ($env.YARD_PROJECT_REPO) into ($project_dir)'
-    cd $project_dir
-    git clone $env.YARD_PROJECT_REPO .
+    %cd $project_dir
+    ^git clone $env.YARD_PROJECT_REPO .
     $cloned ++= [project]
   }
 
@@ -62,22 +66,25 @@ export def install [] {
   install-profiles [project user]
 }
 
-# Install each profile, and fail at the end if any did: a mistake in the
-# project's flake doesn't keep out the coding agents, which can fix it.
 def install-profiles [names: list<string>] {
+  for-profiles install $names {|name|
+    match $name {
+      project => { install project }
+      user => { install user }
+    }
+  }
+}
+
+# Do something for each profile, and fail at the end if any did: a mistake in
+# the project's flake doesn't keep out the coding agents, which can fix it.
+def for-profiles [verb: string, names: list<string>, action: closure] {
   mut failed = []
   for name in $names {
-    let installed = try {
-      match $name {
-        project => { install project }
-        user => { install user }
-      }
-      true
-    } catch { false } # nix has printed why.
-    if not $installed { $failed ++= [$name] }
+    let done = try { do $action $name; true } catch { false } # nix has printed why.
+    if not $done { $failed ++= [$name] }
   }
   if ($failed | is-not-empty) {
-    error make --unspanned {msg: $'Failed to install ($failed | str join " and "): see above.'}
+    error make --unspanned {msg: $'Failed to ($verb) ($failed | str join " and "): see above.'}
   }
 }
 
@@ -86,7 +93,7 @@ export def "install project" [] {
   if ((project-dir) | path join 'flake.nix' | path exists) {
     install-profile (profile-link project) $'(project-dir)#project'
   } else {
-    print --stderr $'No flake.nix in (project-dir), so no project profile: run `yard setup`.'
+    report-no-flake project (project-dir) (project-dir)
   }
 }
 
@@ -96,37 +103,60 @@ export def "install user" [] {
     install-profile (profile-link user) $'($user_flake)#user'
   } else if $env.CI? != 'true' {
     # CI has no dotfiles, so no user profile, and nothing to report.
-    print --stderr $'No ($user_flake), so no user profile: run `yard setup`.'
+    report-no-flake user $user_flake $home_dir
   }
+}
+
+# Say that a profile has no flake, and what to do: its repository isn't cloned
+# yet, or has none.
+def report-no-flake [name: string, flake_dir: string, repo_dir: string] {
+  let fix = if $name == 'user' and ($env.YARD_DOTFILES_REPO? | is-empty) {
+    'it is optional, and comes from your dotfiles, YARD_DOTFILES_REPO'
+  } else if ($repo_dir | path join '.git' | path exists) {
+    'add one, as the README shows'
+  } else {
+    'run `yard setup`'
+  }
+  print --stderr $'No flake.nix in ($flake_dir), so no ($name) profile: ($fix).'
 }
 
 # Set the profile to the flake output.
 def install-profile [profile: string, installable: string] {
-  mkdir ($profile | path dirname)
+  %mkdir ($profile | path dirname)
   print $'Installing ($installable) into ($profile)'
-  nix build --no-link --profile $profile $installable
+  ^nix build --no-link --profile $profile $installable
 }
 
 # Update the lock files of both flakes: project and user.
 #
-# Run `yard install` to set the profiles to them.
+# Run `yard install` to set the profiles to them. If one fails, the other is
+# still updated.
 export def update [] {
-  update project
-  update user
+  for-profiles update [project user] {|name|
+    match $name {
+      project => { update project }
+      user => { update user }
+    }
+  }
 }
 
 # Update the project flake's lock file.
 export def "update project" [] {
-  nix flake update --flake (project-dir)
+  if not ((project-dir) | path join 'flake.nix' | path exists) {
+    report-no-flake project (project-dir) (project-dir)
+    return
+  }
+  ^nix flake update --flake (project-dir)
   print 'Run `yard install project` to apply it, and commit flake.lock.'
 }
 
 # Update the dotfiles flake's lock file, for user: coding agents and tools.
 export def "update user" [] {
   if not ($user_flake | path join 'flake.nix' | path exists) {
-    error make {msg: $'No ($user_flake): run `yard setup`.'}
+    report-no-flake user $user_flake $home_dir
+    return
   }
-  nix flake update --flake $user_flake
+  ^nix flake update --flake $user_flake
   print ($'
     Run `yard install user` to apply it, and commit and push
     ($user_flake | path join flake.lock).
@@ -148,7 +178,7 @@ export def status [] {
 
 # Show this yard: its image, project and repository.
 export def "status yard" []: nothing -> record {
-  let nixpkgs = open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
+  let nixpkgs = %open --raw ($yard_dir | path join 'flake.lock') | from json | get nodes.nixpkgs.locked
   let flake = (project-dir) | path join 'flake.nix'
   {
     version: (image-version)
@@ -156,7 +186,7 @@ export def "status yard" []: nothing -> record {
     nixpkgs: $'($nixpkgs.rev | str substring 0..11), ($nixpkgs.lastModified * 1_000_000_000 | into datetime | format date '%Y-%m-%d')'
     project: $env.YARD_PROJECT_NAME
     repository: $env.YARD_PROJECT_REPO
-    'project flake': (if ($flake | path exists) { $flake } else { 'none: run `yard setup`' })
+    'project flake': (if ($flake | path exists) { $flake } else { 'none' })
     ci: ($env.CI? == 'true')
   }
 }
@@ -187,13 +217,13 @@ def profile-status [name: string]: nothing -> record {
   if not ($profile | path exists --no-symlink) {
     return {profile: $name, generation: null, installed: null, 'store path': 'not installed'}
   }
-  let generation = ls --long --directory $profile | get 0.target
+  let generation = %ls --long --directory $profile | get 0.target
   let generation_link = $profile | path dirname | path join $generation
   {
     profile: $name
     generation: ($generation | parse --regex '-(?<n>\d+)-link$' | get 0.n | into int)
-    installed: (ls --long --directory $generation_link | get 0.modified)
-    'store path': (ls --long --directory $generation_link | get 0.target)
+    installed: (%ls --long --directory $generation_link | get 0.modified)
+    'store path': (%ls --long --directory $generation_link | get 0.target)
   }
 }
 
@@ -233,7 +263,7 @@ export def "list workspaces" []: nothing -> table {
     # first load failed.
     let rc = glob ($workspace.root | path join 'flake-profile-*.rc') | get 0?
     let packages = if $rc == null { [] } else {
-      open --raw $rc
+      %open --raw $rc
       | lines
       | where $it starts-with 'nativeBuildInputs='
       | get 0? | default ''
@@ -262,7 +292,7 @@ def packages [profile: string]: nothing -> table {
     print --stderr $'No ($profile) profile yet: run `yard install ($profile)`.'
     return []
   }
-  nix-store --query --references ($link | path expand)
+  ^nix-store --query --references ($link | path expand)
   | lines
   | store-packages
 }
@@ -288,7 +318,7 @@ def store-packages []: list<string> -> table {
 # gcc-14.3.0-lib.
 def split-store-name []: string -> record {
   $in
-  | parse --regex '^(?<name>.*?)(?:-(?<version>[^a-zA-Z].*?))?(?:-(?<output>bin|dev|lib|man|doc|info|debug|static))?$'
+  | parse --regex '^(?<name>.*?)(?:-(?<version>[^a-zA-Z].*?))?(?:-(?<output>bin|dev|lib|man|doc|info|debug|static|terminfo))?$'
   | first
 }
 
@@ -319,7 +349,7 @@ def print-history [profile: string] {
     return
   }
   print $'($profile):'
-  nix profile diff-closures --profile $link
+  ^nix profile diff-closures --profile $link
 }
 
 # Delete what no yard uses any more from /nix, and then unused store paths.
@@ -328,7 +358,8 @@ def print-history [profile: string] {
 # their images, profiles and workspaces' environments; environments of this
 # project's workspaces that are gone; and profile generations replaced longer
 # ago than that, or with --old-generations however recently. A running yard
-# uses its project all the time. The current generations always stay.
+# uses its project all the time. The current generations always stay. Nix's cache
+# of downloads and evaluations goes once it's over 1 GB.
 export def clean [
   --days: int = 30 # Keep what was used in the last this many days
   --old-generations # Delete old generations from those days too
@@ -342,20 +373,25 @@ export def clean [
   let deleting = if $dry_run { 'Would delete' } else { 'Deleting' }
   for project in (unused-projects $unused_since) {
     print $'($deleting) project ($project.project), last used ($project."last used")'
-    if not $dry_run { rm --recursive ($roots_dir | path join $project.project) }
+    if not $dry_run { %rm --recursive --permanent ($roots_dir | path join $project.project) }
   }
   for workspace in (gone-workspaces) {
     print $'($deleting) the environment of ($workspace.directory), which is gone'
-    if not $dry_run { rm --recursive $workspace.root }
+    if not $dry_run { %rm --recursive --permanent $workspace.root }
+  }
+  let cache_size = cache-size
+  if $cache_size > $max_cache_size {
+    print $"($deleting) Nix's cache, ($cache_size)"
+    if not $dry_run { %rm --recursive --permanent $cache_dir }
   }
 
   # With --dry-run, nix-collect-garbage names the old generations, and counts
   # only the store paths unused already, not those the above still keep.
   let options = if $dry_run { [--dry-run] } else { [] }
   if $old_generations {
-    nix-collect-garbage ...$options --delete-old
+    ^nix-collect-garbage ...$options --delete-old
   } else {
-    nix-collect-garbage ...$options --delete-older-than $'($days)d'
+    ^nix-collect-garbage ...$options --delete-older-than $'($days)d'
   }
 }
 
@@ -369,9 +405,13 @@ def warn-clean [old_generations: bool] {
   if $old_generations {
     print --stderr ("
       With --old-generations, their running containers can lose programs that
-      still run from an old generation, such as sshd: restart them.
+      still run from an old generation, such as coding agents: restart them.
       " | str dedent)
   }
+}
+
+def cache-size []: nothing -> filesize {
+  if ($cache_dir | path exists) { %du $cache_dir | get 0.apparent } else { 0b }
 }
 
 # The projects in /nix: the version and hash of the image each one's yard
@@ -379,12 +419,12 @@ def warn-clean [old_generations: bool] {
 # yard's.
 def projects []: nothing -> table {
   if not ($roots_dir | path exists) { return [] }
-  ls --long --all $roots_dir
+  %ls --long --all $roots_dir
   | where type == dir
   | each {|dir|
     let name = $dir.name | path basename
     let image_dir = $dir.name | path join 'image'
-    let image = if ($image_dir | path exists) { ls --long $image_dir | get --optional 0 }
+    let image = if ($image_dir | path exists) { %ls --long $image_dir | get --optional 0 }
     {
       project: $name
       version: (if $image != null { $image.name | path basename })
@@ -416,7 +456,7 @@ def workspaces []: nothing -> table {
       root: $root
       project: ($root | path dirname --num-levels 2 | path basename)
       directory: ($work_dir | path join ($root | path basename | str replace --all '+' '/' | url decode))
-      'last loaded': (ls --long --directory $root | get 0.modified)
+      'last loaded': (%ls --long --directory $root | get 0.modified)
     }
   }
 }

@@ -19,7 +19,7 @@
   ·
   <a href="docs/architecture.md">Architecture</a>
   ·
-  <a href="#developing-yard">Developing</a>
+  <a href="docs/develop.md">Develop</a>
 </p>
 
 ## About
@@ -277,7 +277,8 @@ extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc
 ### Start and connect
 
 1. Add the yard to `~/.ssh/config` on your machine. `ForwardAgent` lets Git in
-   the yard use your keys:
+   the yard use your keys, and `SendEnv` tells it your terminal, for the icon in its
+   welcome:
 
    ```
    Host <project>-yard
@@ -285,6 +286,7 @@ extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc
        Port <port>
        User dev
        ForwardAgent yes
+       SendEnv TERM_PROGRAM
    ```
 
 2. In the project, start the container, and connect:
@@ -409,8 +411,9 @@ yard clean            # delete it
 
 It deletes what hasn't been used for 30 days: whole projects, whose yard
 hasn't run, and old versions of tools. It also deletes the tools of this
-project's worktrees that are gone. It never deletes your files, and what it
-deletes is downloaded again when needed.
+project's worktrees that are gone, and Nix's cache of downloads once it's over
+1 GB. It never deletes your files, and what it deletes is downloaded again when
+needed.
 
 ## Advanced use
 
@@ -461,10 +464,10 @@ jobs:
 
       - name: Restore /nix
         id: nix
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ${{ env.YARD_NIX_DIR }}
-          key: yard-nix-${{ runner.arch }}-${{ hashFiles('flake.lock') }}
+          key: yard-nix-${{ runner.arch }}-${{ hashFiles('flake.nix', 'flake.lock', 'compose.yaml') }}
           restore-keys: yard-nix-${{ runner.arch }}-
 
       # The yard runs as user 1000, the runner as another.
@@ -476,20 +479,25 @@ jobs:
       - name: Test
         run: docker compose -f compose.yaml -f compose.ci.yaml run --rm -T yard cargo test
 
-      # Keep only what the current lock file needs.
+      # Keep only what the current files need. The yard's start fills Nix's cache
+      # again, with what it uses.
       - name: Clean /nix
         if: steps.nix.outputs.cache-hit != 'true'
         run: |
+          sudo rm -rf "$YARD_NIX_DIR/cache"
           docker compose -f compose.yaml -f compose.ci.yaml run --rm -T yard yard clean --old-generations
           sudo chown -R "$(id -u):$(id -g)" "$YARD_NIX_DIR"
 
       - name: Save /nix
         if: steps.nix.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ env.YARD_NIX_DIR }}
           key: ${{ steps.nix.outputs.cache-primary-key }}
 ```
+
+Commands run in the project's checkout, with its environment, as in a workspace:
+the variables its SDKs set, such as `JAVA_HOME`, too.
 
 CI has no dotfiles, so it doesn't install `user`: what the project needs must
 be in its own flake.
@@ -656,6 +664,9 @@ Set in `compose.yaml`:
 | `CONTAINER_HOST` | Podman's socket (see [Run containers from a yard](#run-containers-from-a-yard)) |
 | `TZ` | The time zone, such as `Europe/Warsaw`. UTC without it |
 
+Others you add there, such as `DATABASE_URL`, reach every session too, also over
+SSH.
+
 ### Volumes
 
 | Volume | |
@@ -677,58 +688,3 @@ Set in `compose.yaml`:
 | Workspace | A directory in `~/work` with an `.envrc`, such as a project's main checkout or a worktree |
 | Environment | The tools and variables a workspace gets, from its own `flake.lock` |
 | Root | A link that keeps a package and what it needs in `/nix`; the rest is deleted when cleaning up |
-
-## Developing yard
-
-How yard works inside, and why, is in
-[docs/architecture.md](docs/architecture.md).
-
-### Build and test the image
-
-`build` needs Nu, Podman and Git. In a yard with [access to the host's
-Podman](#run-containers-from-a-yard), a checkout in `~/work` has them, from its
-dev shell.
-
-```nu
-./build image  # build it, as localhost/yard:latest
-./build test   # build it as yard:test, and test it
-./build run    # build it as yard:test, and open a shell in it
-```
-
-`test` and `run` use a container without volumes, so they don't touch your
-store or home. CI runs `./build test` on every push.
-
-Both containers have a small project and dotfiles of their own, from `test/`,
-with `lua` and `hello`. Nothing is cloned yet, as on a new machine: in
-`./build run`, start with `yard setup`. It needs the network, as do the tests.
-
-To try a local build in a project, set its `image:` to
-`localhost/yard:latest`.
-
-### Update the image's tools
-
-```nu
-nix flake update
-./build test
-```
-
-The build fails with a message if this nixpkgs has no [static
-Nix](docs/architecture.md#static-nix) in the binary cache yet: wait for the
-next one, or restore `flake.lock`.
-
-### Release
-
-Push a version tag:
-
-```nu
-git tag v2.0.0
-git push origin v2.0.0
-```
-
-- **Major** (`3.0.0`): projects have to change something.
-- **Minor** (`2.1.0`): something new.
-- **Patch** (`2.0.1`): a fix, or newer packages.
-
-GitHub Actions builds the image for both architectures and pushes it to
-`ghcr.io/hajdak/yard` as `2.0.0`, `2.0`, `2` and `latest`. A pre-release, such
-as `v2.1.0-rc.1`, is tagged only as itself.

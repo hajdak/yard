@@ -23,6 +23,7 @@ def "main test" [] {
   let container = create-container []
   let passed = try {
     podman cp ($root | path join 'test/test') $'($container):/tmp/test/test'
+    podman cp ($root | path join 'README.md') $'($container):/tmp/test/README.md'
     podman start $container | ignore
     podman exec $container /tmp/test/test
     true
@@ -59,6 +60,7 @@ def create-container [options: list<string>, ...command: string]: nothing -> str
       --env YARD_PROJECT_NAME=test
       --env YARD_PROJECT_REPO=/tmp/test/project
       --env YARD_DOTFILES_REPO=/tmp/test/dotfiles
+      --env 'TEST_VARIABLE=a "quoted" \ value'
       $test_image ...$command
   )
   podman cp $'($repos)/.' $'($container):/tmp/test'

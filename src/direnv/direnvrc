@@ -3,11 +3,13 @@
 # .envrc.
 
 # Only in workspaces, directories in ~/work with an .envrc: elsewhere, even
-# after `direnv allow`, no .envrc runs. The path is also in direnv.toml.
-case "$PWD" in
-  /home/dev/work/?*) ;;
+# after `direnv allow`, no .envrc runs. By the path of the .envrc, which direnv
+# passes as the second argument: $PWD is still where direnv was called, which
+# `direnv exec <directory>` can do from anywhere. The path is also in direnv.toml.
+case "${2:-}" in
+  /home/dev/work/?*/.envrc) ;;
   *)
-    log_error "a yard's direnv works only inside ~/work, not in $PWD"
+    log_error "a yard's direnv works only inside ~/work, not for ${2:-}"
     exit 1
     ;;
 esac

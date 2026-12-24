@@ -1,6 +1,10 @@
 # What the yard scripts share, yard-image, yard-start and yard: paths, and the
 # names in them. Only that: a change here reruns `yard-image provision` when
 # the image is built.
+#
+# Interactive sessions load this and yard.nu after the user's config, whose
+# aliases and commands would replace the ones used here. So those people often
+# replace have a sigil: % for Nu's own, such as %ls, and ^ for programs.
 
 export const home_dir = '/home/dev'
 export const work_dir = $home_dir | path join 'work'
@@ -38,7 +42,7 @@ export const roots_dir = '/nix/var/nix/profiles/yard'
 
 # The version of this yard's image, such as 1.2.3, or dev for a local build.
 export def image-version []: nothing -> string {
-  open --raw /etc/os-release | from dotenv | get VERSION_ID
+  %open --raw /etc/os-release | from dotenv | get VERSION_ID
 }
 
 export def image-hash []: nothing -> string {
@@ -46,7 +50,7 @@ export def image-hash []: nothing -> string {
 }
 
 export def image-store-path []: nothing -> string {
-  ls --long --directory $image_link | get 0.target
+  %ls --long --directory $image_link | get 0.target
 }
 
 export def project-dir []: nothing -> string {

@@ -16,7 +16,10 @@ if $env.YARD_PROJECT_REPO? != '/tmp/test/project' {
 # Run every check, in order: later ones use what earlier ones made. Each is a
 # process of its own, whose output is shown only if it fails.
 def main [] {
-  let failed = [start syntax mark setup ssh completions list workspace install clean-dry-run clean] | where {|name|
+  let failed = [
+    start syntax mark setup entrypoint ssh completions overrides welcome list
+    workspace install update readme clean-dry-run clean
+  ] | where {|name|
     let result = ^$self $name | complete
     if $result.exit_code == 0 {
       print $'ok      ($name)'
@@ -68,7 +71,7 @@ def "main mark" [] {
 
   let processes = ps --long | get command
   print $processes
-  assert ($processes | any {|command| $command =~ 'sh -c while sleep 1h' })
+  assert ($processes | any {|command| $command =~ 'sh -c while sleep 1m' })
 }
 
 # yard setup clones the project and the dotfiles, installs both profiles, and
@@ -85,20 +88,36 @@ def "main setup" [] {
   assert str contains $second.stdout 'Nothing to clone'
 }
 
-# An SSH login works, with the yard's environment and the profiles' tools.
+# The container's command runs in the project's directory, with its environment.
+def "main entrypoint" [] {
+  assert equal (yard-start entrypoint pwd | lines | last) ('~/work/test' | path expand)
+  assert equal (yard-start entrypoint printenv IN_NIX_SHELL | lines | last) 'impure'
+}
+
+# An SSH login works, with the yard's environment, a variable of the container's
+# own among it, and the profiles' tools.
 def "main ssh" [] {
   mkdir ~/share/ssh
   let key = '~/share/ssh/id_ed25519' | path expand
   ssh-keygen -q -t ed25519 -N '' -f $key
   let output = (
     ssh -p 2222 -i $key -o BatchMode=yes -o StrictHostKeyChecking=no dev@localhost
-      'yard status; lua -v; hello; print $env.YARD_PROJECT_NAME'
+      'yard status; lua -v; hello; print $env.TEST_VARIABLE; print $env.YARD_PROJECT_NAME'
   )
   print $output
   assert str contains $output 'Projects in /nix:'
   assert str contains $output 'Lua 5'
   assert str contains $output 'Hello, world!'
-  assert equal ($output | lines | last) 'test'
+  assert equal ($output | lines | last 2) ['a "quoted" \ value' 'test']
+
+  # The terminal's name, for the welcome's icon, if the client sends it.
+  let terminal = with-env {TERM_PROGRAM: 'WezTerm'} {
+    (
+      ssh -p 2222 -i $key -o BatchMode=yes -o StrictHostKeyChecking=no
+        -o SendEnv=TERM_PROGRAM dev@localhost 'print $env.TERM_PROGRAM'
+    )
+  }
+  assert equal $terminal 'WezTerm'
 }
 
 # Interactive sessions complete yard's commands and flags. --execute, as
@@ -118,11 +137,56 @@ def "main completions" [] {
   ]
 }
 
+# yard works in a session whose config replaces what it uses. Also where rm
+# moves to the trash, which yard clean must not.
+def "main overrides" [] {
+  let config = $nu.default-config-dir | path join 'config.nu'
+  mkdir ($config | path dirname) ($roots | path join 'trashed/user')
+  touch --date '40 days ago' ($roots | path join 'trashed')
+  '
+  $env.config.rm.always_trash = true
+  def ls [...args] { ^ls ...$args }
+  def open [...args] { "replaced" }
+  alias rm = echo
+  alias cd = echo
+  alias mkdir = echo
+  alias git = echo
+  alias nix = echo
+  ' | save --force $config
+  let output = nu --execute r#'
+    let hash = yard status yard | get hash
+    yard clean out> /dev/null
+    {hash: $hash, projects: (yard status projects | get project)} | to nuon | print
+    exit
+  '#
+  rm $config
+  print $output
+  assert equal ($output | lines | last | from nuon) {
+    hash: (link-target /yard/packages/image | path basename | str substring 0..31)
+    projects: [test]
+  }
+  assert not ('~/.local/share/Trash/files/trashed' | path expand | path exists)
+}
+
+# The welcome has the icon only in terminals known to show images.
+def "main welcome" [] {
+  let plain = with-env {TERM: 'xterm-256color', TERM_PROGRAM: ''} { nu --execute exit }
+  assert str contains ($plain | ansi strip) 'Welcome to the test yard.'
+  assert not ($plain | str contains "\e_G")
+  for terminal in [{TERM_PROGRAM: 'rex'} {TERM: 'xterm-ghostty'}] {
+    let output = with-env $terminal { nu --execute exit }
+    assert str contains $output "\e_Ga=T,f=100,q=2,c=2,r=1;iVBORw0KGgo"
+  }
+}
+
 # yard list names the packages of the image and of both profiles.
 def "main list" [] {
   for it in [[from package]; [image nushell] [project lua] [user hello]] {
     assert ($it.package in (yard-call $'list ($it.from)' | get name)) $it.from
   }
+
+  let ghostty = yard-call 'list image' | where name == 'ghostty' | first
+  assert equal $ghostty.outputs 'terminfo'
 
   # In an interactive session it's a table; from the script, text.
   let output = nu --execute r#'
@@ -134,7 +198,8 @@ def "main list" [] {
   assert str contains (^yard list user) 'hello'
 }
 
-# direnv loads the project's dev shell, and yard list workspaces shows it.
+# direnv loads the project's dev shell, and yard list workspaces shows it. From
+# anywhere, but nothing from outside ~/work.
 def "main workspace" [] {
   cd ~/work/test
   let environment = direnv export json | from json
@@ -144,6 +209,14 @@ def "main workspace" [] {
   let packages = yard-call 'list workspaces'
   print $packages
   assert equal ($packages | select directory name) [{directory: $env.PWD, name: 'lua'}]
+
+  let outside = mktemp --directory
+  'touch loaded' | save ($outside | path join '.envrc')
+  direnv allow $outside
+  assert not equal (direnv exec $outside true | complete | get exit_code) 0
+  assert not ($outside | path join 'loaded' | path exists)
+  cd ~
+  assert str contains (direnv exec ~/work/test printenv IN_NIX_SHELL) 'impure'
 }
 
 # yard install installs user even if project fails, and reports it.
@@ -161,9 +234,49 @@ def "main install" [] {
   assert-tools
 }
 
+# yard update updates user even if project fails, and reports it. Without
+# dotfiles, there's no user to update.
+def "main update" [] {
+  'not a flake' | save --force ~/work/test/flake.nix
+  '{ outputs = _: { }; }' | save --force ~/.config/yard/flake.nix
+  let result = yard update | complete
+  print $result
+  assert not equal $result.exit_code 0
+  assert str contains $result.stderr 'Failed to update project:'
+  assert str contains $result.stdout 'Run `yard install user`'
+
+  rm ~/.config/yard/flake.nix
+  let result = yard update user | complete
+  print $result
+  assert equal $result.exit_code 0
+  assert str contains $result.stderr 'No flake.nix in /home/dev/.config/yard'
+
+  git -C ~/work/test restore .
+  git -C ~ restore .config/yard
+}
+
+# The README's example flakes evaluate, with yard's nixpkgs.
+def "main readme" [] {
+  let system = $'(uname | get machine)-linux'
+  for it in [
+    [example outputs];
+    [project [$'packages.($system).project' $'devShells.($system).default']]
+    [user [$'packages.($system).user']]
+  ] {
+    let dir = mktemp --directory
+    readme-example $it.example | save ($dir | path join 'flake.nix')
+    cp /yard/flake.lock $dir
+    for output in $it.outputs {
+      let result = nix eval --no-write-lock-file $'path:($dir)#($output).drvPath' | complete
+      print $result
+      assert equal $result.exit_code 0 $it.example
+    }
+  }
+}
+
 # yard clean --dry-run shows what's unused, and deletes nothing. Makes what
 # the next check deletes: projects old and recent, by the time of their
-# directory, and two workspaces of this one, one of them gone.
+# directory, two workspaces of this one, one of them gone, and a large cache.
 def "main clean-dry-run" [] {
   cd $roots
   mkdir ~/work/test/a+b old/user old/workspaces/other recent/user recent/workspaces/other
@@ -172,19 +285,23 @@ def "main clean-dry-run" [] {
   touch --date '40 days ago' old test recent/workspaces/other
   'unused' | save /tmp/unused
   let unused = nix-store --add /tmp/unused
+  mkdir /nix/cache
+  truncate --size 1100M /nix/cache/large
 
   let before = glob **/*
   let output = yard clean --dry-run
   print $output
   assert equal (glob **/*) $before
   assert ($unused | path exists)
-  assert equal ($output | lines | where $it starts-with 'Would delete' | length) 2
+  assert equal ($output | lines | where $it starts-with 'Would delete' | length) 3
+  assert ('/nix/cache/large' | path exists)
 }
 
-# yard clean deletes unused projects, and this one's workspaces that are gone. It
-# keeps the tools and the environment in use.
+# yard clean deletes unused projects, this one's workspaces that are gone, and a
+# large cache. It keeps the tools and the environment in use.
 def "main clean" [] {
   yard clean --old-generations
+  assert not ('/nix/cache/large' | path exists)
   cd $roots
   assert equal (ls | get name | sort) [recent test]
   assert equal (ls recent/workspaces | get name) [recent/workspaces/other]
@@ -202,6 +319,17 @@ def link-target [link: string]: nothing -> string {
 def assert-tools [] {
   assert str contains (^/yard/packages/project/bin/lua -v) 'Lua 5'
   assert equal (^/yard/packages/user/bin/hello) 'Hello, world!'
+}
+
+# The code block after its <!-- example: name --> in the README.
+def readme-example [name: string]: nothing -> string {
+  open --raw /tmp/test/README.md
+  | split row $"<!-- example: ($name) -->\n"
+  | get 1
+  | lines
+  | skip 1
+  | take until {|line| $line == '```' }
+  | str join "\n"
 }
 
 # What a function of yard returns, as data.

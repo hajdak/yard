@@ -114,10 +114,10 @@
         in
         {
           default = pkgs.mkShellNoCC {
-            packages = [
-              pkgs.nushell
-              pkgs.podman
-              pkgs.gitMinimal
+            packages = with pkgs; [
+              nushell
+              podman
+              gitMinimal
             ];
           };
         }

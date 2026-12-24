@@ -2,7 +2,7 @@
 
 - Follow [README.md](README.md) and
   [docs/architecture.md](docs/architecture.md), use their terms, and update
-  them with the code.
+  them and [docs/develop.md](docs/develop.md) with the code.
 - Group constants, functions and commands logically, helpers after what uses
   them.
 - Use the latest Nushell conventions and features of the version `flake.lock`

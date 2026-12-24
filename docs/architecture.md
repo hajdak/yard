@@ -1,7 +1,8 @@
 # Architecture
 
 How yard works inside, and why. How to use it is in [README.md](../README.md),
-and so is [what its terms mean](../README.md#terms).
+and so is [what its terms mean](../README.md#terms). How to build, test and
+release it is in [develop.md](develop.md).
 
 ## Everything in /yard
 
@@ -14,6 +15,7 @@ state of a yard at a glance:
 ├── direnv/             # direnv's configuration, for workspace environments
 ├── flake.nix           # this repository's, what the image package is built from
 ├── flake.lock
+├── icon.png            # yard's icon, for the welcome of Nu sessions
 ├── nix/                # the image's /nix again, as hardlinks
 └── packages/           # what the tools on PATH come from
     ├── image   → /nix/store/<hash>-yard-image
@@ -118,7 +120,7 @@ and none of its store ends up in the image.
    `yard-start` to fill at every start, and lets `dev` add the profile
    links to `/yard/packages`, but not delete root's `image` link (mode
    `1775`). Nothing in the image depends on a project.
-4. The image copies in `yard-shell.nu`, `direnv/` and, last, `yard.nu`,
+4. The image copies in `icon.png`, `yard-shell.nu`, `direnv/` and, last, `yard.nu`,
    `yard` and `yard-start`, so changing them rebuilds only those layers, not the
    image package.
 
@@ -130,7 +132,9 @@ when a container starts, and `yard` when you use it. They share the paths in
 `yard`'s commands are in a module, `yard.nu`. Interactive Nu sessions load it, in
 `yard-shell.nu`: Tab completes the commands and their flags, and `yard list`
 and the parts of `yard status` give data to filter. They run in the session's own
-process, so an edited `yard.nu` needs a new session. The script `yard` runs the
+process, so an edited `yard.nu` needs a new session. They're loaded after the
+user's config, whose aliases and commands would replace those the module uses,
+so it calls Nu's own as `%ls`, and programs as `^git`. The script `yard` runs the
 same commands for everything else, such as Bash, SSH commands and `nu -c`, and
 prints text.
 
@@ -170,9 +174,11 @@ up for its project, from its environment, which has to name one:
    and creates sshd's host key in the home volume, once, so the yard keeps its
    identity across image rebuilds;
 6. writes `/etc/environment` and sshd's configuration;
-7. runs the image's command, `yard-start sshd`, sshd in the foreground, as
-   `dev` on port 2222, and in the background marks the project as used
-   every hour.
+7. runs the container's command in the project's directory. By default it's
+   `yard-start command`: sshd in the foreground, as `dev` on port 2222, and in
+   the background it marks the project as used every minute. Any other, such as
+   CI's, gets the project's [environment](#workspace-environments), but for
+   yard's own, which don't need it.
 
 The install comes before sshd starts, so connections wait for it rather than
 getting a session with the profiles of before. The `YARD_*` variables are
@@ -182,9 +188,10 @@ command.
 ### The environment of sessions
 
 The container's environment (`PATH`, the `YARD_*` variables, `NIX_LD`, `LANG`,
-`TZ`, `TERMINFO_DIRS`, `DIRENV_CONFIG` and the like) is what `podman exec` and
-Dev Containers get. Not everything inherits it, so `yard-start entrypoint`
-writes it to `/etc/environment` too:
+`TZ`, `TERMINFO_DIRS`, `DIRENV_CONFIG`, and what a project's `compose.yaml` adds)
+is what `podman exec` and Dev Containers get. Not everything inherits it, so
+`yard-start entrypoint` writes it to `/etc/environment` too, without what
+belongs to a process or a session, such as `HOME` and `TERM`:
 
 - sshd passes it to SSH sessions with `SetEnv`;
 - tools such as Rex read `/etc/environment` for SSH remotes, and see only
@@ -216,7 +223,8 @@ of them. A new project's yard installs its own profiles, downloading only the
 store paths that aren't there yet. Two containers can install at the same
 time, as Nix locks the store. Nix's cache (`/nix/cache`, `NIX_CACHE_HOME`) is
 in the volume too, so evaluation results and downloaded flake sources are
-shared.
+shared. `yard clean` deletes it once it's over 1 GB: Nix downloads again what it
+needs.
 
 Nix runs single-user as `dev`, without a daemon and without root: `dev` owns
 `/nix`.
@@ -243,7 +251,7 @@ with a directory for each project:
 ```
 
 `yard clean` deletes a project's directory, with everything in it, by its
-time, which its yard sets at every start and every hour while it runs. Each
+time, which its yard sets at every start and every minute while it runs. Each
 profile has a directory of its own, so that deleting an old generation
 doesn't change that time.
 
@@ -302,7 +310,8 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
 - every `.envrc` under `~/work` is trusted, so a new worktree needs no
   `direnv allow`;
 - outside `~/work`, `direnvrc` stops before the `.envrc` runs, even after
-  `direnv allow`;
+  `direnv allow`. What counts is where the `.envrc` is, not where direnv is
+  called, so `direnv exec <workspace>` works from anywhere;
 - each workspace's cache and GC roots are in the project's directory in
   `/nix/var/nix/profiles/yard`, as `workspaces/<path in ~/work>`,
   not in its `.direnv`: every project's yard shares `/nix`, but not homes, and
@@ -337,6 +346,13 @@ Ghostty's (`xterm-ghostty`), which ncurses may lack, from Ghostty's
 `terminfo` output only, not the application. Programs that draw on the
 screen, such as `less` and `top`, need the description of the terminal you
 connect from.
+
+The welcome of Nu sessions shows yard's icon with the [Kitty graphics
+protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), so it needs no
+font. Only in terminals known to support it, by `TERM_PROGRAM` or `TERM`: Nu's `term
+query` could ask the terminal, but waits forever for one that doesn't answer.
+SSH passes only `TERM` by itself, so sshd accepts `TERM_PROGRAM` too
+(`AcceptEnv`), from clients that send it.
 
 `tzdata` is linked as `/usr/share/zoneinfo`, where glibc, Go, Rust and Python
 look for time zones, so `TZ` needs nothing else. `LANG` is `C.UTF-8`, which

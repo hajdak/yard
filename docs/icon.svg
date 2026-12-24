@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" role="img" aria-label="Yard">
+<circle cx="16" cy="3.7" r="3.2" fill="#e8432d"/>
+<path d="M16 6.5V10" stroke="#ec7506" stroke-width="2.4"/>
+<rect x="4" y="9" width="24" height="17.5" rx="6" fill="#ff951a"/>
+<rect x="6.5" y="12" width="19" height="11" rx="4.5" fill="#15242a"/>
+<rect x="10" y="14" width="3.8" height="7" rx="1.9" fill="#8ff5e2"/>
+<rect x="18.2" y="14" width="3.8" height="7" rx="1.9" fill="#8ff5e2"/>
+<rect x="0" y="27" width="32" height="4.5" rx="2" fill="#74c862"/>
+</svg>
