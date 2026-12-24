@@ -37,7 +37,7 @@ export const image_link = $packages_dir | path join 'image'
 #   directories of their own, as deleting a generation sets the time of the
 #   directory it's in;
 # - workspaces/: the cache and GC roots of the environment of each workspace,
-#   a directory in ~/work with an .envrc (see direnv/direnvrc).
+#   a directory with an .envrc (see direnv/direnvrc).
 export const roots_dir = '/nix/var/nix/profiles/yard'
 
 # The version of this yard's image, such as 1.2.3, or dev for a local build.

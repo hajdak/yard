@@ -247,7 +247,7 @@ with a directory for each project:
     │   ├── user                    → user-<n>-link
     │   └── user-<n>-link           → /nix/store/<hash>-yard-user
     └── workspaces/
-        └── <path in ~/work>/       # with + for /
+        └── <path>/                 # with + for /
 ```
 
 `yard clean` deletes a project's directory, with everything in it, by its
@@ -308,16 +308,13 @@ direnv's configuration is yard's, in `/yard/direnv` (`DIRENV_CONFIG`, from
 `src/direnv/` in this repository), not the dotfiles':
 
 - every `.envrc` under `~/work` is trusted, so a new worktree needs no
-  `direnv allow`;
-- outside `~/work`, `direnvrc` stops before the `.envrc` runs, even after
-  `direnv allow`. What counts is where the `.envrc` is, not where direnv is
-  called, so `direnv exec <workspace>` works from anywhere;
+  `direnv allow`. Elsewhere, each needs it once, as direnv does by itself;
 - each workspace's cache and GC roots are in the project's directory in
-  `/nix/var/nix/profiles/yard`, as `workspaces/<path in ~/work>`,
+  `/nix/var/nix/profiles/yard`, as `workspaces/<path>`,
   not in its `.direnv`: every project's yard shares `/nix`, but not homes, and
   would collect what a root in another home keeps. They're per project, as
   homes of different projects can have the same path. The name has `+` for
-  `/`, such as `gym+docs` for `~/work/gym/docs`, and `%2B` and `%25` for a `+`
+  `/`, such as `+home+dev+work+gym` for `~/work/gym`, and `%2B` and `%25` for a `+`
   or `%` in the path itself, so `yard clean` can read the path back and delete
   those whose workspace is gone. Every load sets its time, which `yard
   status` shows.

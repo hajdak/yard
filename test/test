@@ -199,7 +199,7 @@ def "main list" [] {
 }
 
 # direnv loads the project's dev shell, and yard list workspaces shows it. From
-# anywhere, but nothing from outside ~/work.
+# anywhere, and outside ~/work only what direnv allow trusts.
 def "main workspace" [] {
   cd ~/work/test
   let environment = direnv export json | from json
@@ -212,9 +212,11 @@ def "main workspace" [] {
 
   let outside = mktemp --directory
   'touch loaded' | save ($outside | path join '.envrc')
-  direnv allow $outside
   assert not equal (direnv exec $outside true | complete | get exit_code) 0
   assert not ($outside | path join 'loaded' | path exists)
+  direnv allow $outside
+  direnv exec $outside true
+  assert ($outside | path join 'loaded' | path exists)
   cd ~
   assert str contains (direnv exec ~/work/test printenv IN_NIX_SHELL) 'impure'
 }
@@ -276,12 +278,15 @@ def "main readme" [] {
 
 # yard clean --dry-run shows what's unused, and deletes nothing. Makes what
 # the next check deletes: projects old and recent, by the time of their
-# directory, two workspaces of this one, one of them gone, and a large cache.
+# directory, three workspaces of this one, one of them gone and one outside
+# ~/work, and a large cache.
 def "main clean-dry-run" [] {
   cd $roots
-  mkdir ~/work/test/a+b old/user old/workspaces/other recent/user recent/workspaces/other
-  touch ~/work/test/a+b/.envrc
-  mkdir 'test/workspaces/test+a%2Bb' test/workspaces/test+gone
+  mkdir ~/work/test/a+b /tmp/outside old/user old/workspaces/other recent/user recent/workspaces/other
+  touch ~/work/test/a+b/.envrc /tmp/outside/.envrc
+  cd test/workspaces
+  mkdir '+home+dev+work+test+a%2Bb' +home+dev+work+test+gone +tmp+outside
+  cd $roots
   touch --date '40 days ago' old test recent/workspaces/other
   'unused' | save /tmp/unused
   let unused = nix-store --add /tmp/unused
@@ -305,7 +310,9 @@ def "main clean" [] {
   cd $roots
   assert equal (ls | get name | sort) [recent test]
   assert equal (ls recent/workspaces | get name) [recent/workspaces/other]
-  assert equal (ls test/workspaces | get name | sort) ['test/workspaces/test' 'test/workspaces/test+a%2Bb']
+  assert equal (ls --short-names test/workspaces | get name | sort) [
+    '+home+dev+work+test' '+home+dev+work+test+a%2Bb' '+tmp+outside'
+  ]
   assert-tools
   cd ~/work/test
   assert str contains (direnv exec . lua -v) 'Lua 5'

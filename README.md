@@ -364,7 +364,7 @@ yard install
 
 ### Work in several worktrees
 
-A directory in `~/work` with an `.envrc` is a workspace: the project's main
+A directory with an `.envrc` is a workspace: the project's main
 checkout, and each of its worktrees. Entering one loads the tools its own
 `flake.lock` pins, and leaving it unloads them. So a branch can try a newer SDK
 while the others stay as they are.
@@ -375,8 +375,8 @@ git worktree add ../<project>-feature
 cd ../<project>-feature
 ```
 
-The first time takes a moment, and so does a change to its flake. There's no
-need for `direnv allow`; outside `~/work`, direnv loads nothing.
+The first time takes a moment, and so does a change to its flake. In `~/work`,
+there's no need for `direnv allow`; elsewhere, run it once per workspace.
 
 - **Coding agents:** start each from a shell in its worktree. It inherits the
   tools, and so do the commands it runs.
@@ -686,6 +686,6 @@ SSH.
 | Image hash | The hash of what's in an image, whatever its version |
 | Profile | A set of tools on `PATH`: `project`, the project's, or `user`, your own |
 | Generation | A profile as one install left it: the current one, or an old one |
-| Workspace | A directory in `~/work` with an `.envrc`, such as a project's main checkout or a worktree |
+| Workspace | A directory with an `.envrc`, such as a project's main checkout or a worktree |
 | Environment | The tools and variables a workspace gets, from its own `flake.lock` |
 | Root | A link that keeps a package and what it needs in `/nix`; the rest is deleted when cleaning up |

@@ -2,18 +2,6 @@
 # direnv's library in a yard (DIRENV_CONFIG=/yard/direnv), loaded before each
 # .envrc.
 
-# Only in workspaces, directories in ~/work with an .envrc: elsewhere, even
-# after `direnv allow`, no .envrc runs. By the path of the .envrc, which direnv
-# passes as the second argument: $PWD is still where direnv was called, which
-# `direnv exec <directory>` can do from anywhere. The path is also in direnv.toml.
-case "${2:-}" in
-  /home/dev/work/?*/.envrc) ;;
-  *)
-    log_error "a yard's direnv works only inside ~/work, not for ${2:-}"
-    exit 1
-    ;;
-esac
-
 # nix-direnv: `use flake`, cached, with GC roots. From the image package.
 source /yard/packages/image/share/nix-direnv/direnvrc
 
@@ -24,13 +12,12 @@ source /yard/packages/image/share/nix-direnv/direnvrc
 # clean` deletes those of directories that are gone.
 # The path is in yard-paths.nu's roots_dir.
 #
-# Named by its path in ~/work, with + for /, such as gym+docs for
-# ~/work/gym/docs. yard reads the path back from it (see workspaces there), so
-# a + or % in the path itself is encoded, as in URLs.
+# Named by its path, with + for /, such as +home+dev+work+gym for ~/work/gym.
+# yard reads the path back from it (see workspaces in yard.nu), so a + or % in
+# the path itself is encoded, as in URLs.
 direnv_layout_dir() {
   local dir name
-  name="${PWD#/home/dev/work/}"
-  name="${name//\%/%25}"
+  name="${PWD//\%/%25}"
   name="${name//+/%2B}"
   name="${name//\//+}"
   dir="/nix/var/nix/profiles/yard/${YARD_PROJECT_NAME:-none}/workspaces/$name"

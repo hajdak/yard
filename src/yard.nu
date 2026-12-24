@@ -455,7 +455,7 @@ def workspaces []: nothing -> table {
     {
       root: $root
       project: ($root | path dirname --num-levels 2 | path basename)
-      directory: ($work_dir | path join ($root | path basename | str replace --all '+' '/' | url decode))
+      directory: ($root | path basename | str replace --all '+' '/' | url decode)
       'last loaded': (%ls --long --directory $root | get 0.modified)
     }
   }
