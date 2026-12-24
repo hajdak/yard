@@ -74,9 +74,15 @@ def "main mark" [] {
   assert ($processes | any {|command| $command =~ 'sh -c while sleep 1m' })
 }
 
-# yard setup clones the project and the dotfiles, installs both profiles, and
-# has nothing to do the next time.
+# yard setup clones the project and the dotfiles, and installs both profiles: the
+# project even if the dotfiles fail, which the next run finishes. Then it has
+# nothing to do.
 def "main setup" [] {
+  let first = with-env {YARD_DOTFILES_REPO: '/tmp/none'} { yard setup | complete }
+  print $first
+  assert not equal $first.exit_code 0
+  assert str contains $first.stderr 'Failed to set up user:'
+  assert ('/yard/packages/project/bin/lua' | path exists)
   yard setup
   assert ('~/work/test/flake.nix' | path expand | path exists)
   assert ('~/.config/yard/flake.nix' | path expand | path exists)
@@ -85,7 +91,8 @@ def "main setup" [] {
   let second = yard setup | complete
   print $second
   assert equal $second.exit_code 0
-  assert str contains $second.stdout 'Nothing to clone'
+  assert str contains $second.stdout 'The dotfiles are already in'
+  assert str contains $second.stdout 'The project is already in'
 }
 
 # The container's command runs in the project's directory, with its environment.
@@ -209,6 +216,14 @@ def "main workspace" [] {
   let packages = yard-call 'list workspaces'
   print $packages
   assert equal ($packages | select directory name) [{directory: $env.PWD, name: 'lua'}]
+
+  # Its name isn't taken as a pattern.
+  let brackets = '~/work/test[1]' | path expand
+  git worktree add --quiet -b brackets $brackets
+  direnv exec $brackets true
+  assert ($brackets in (yard-call 'list workspaces' | get directory))
+  git worktree remove $brackets
+  rm --recursive ($roots | path join 'test/workspaces/+home+dev+work+test[1]')
 
   let outside = mktemp --directory
   'touch loaded' | save ($outside | path join '.envrc')

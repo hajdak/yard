@@ -14,47 +14,53 @@ const max_cache_size = 1GB
 
 # Clone the dotfiles and the project, and install their profiles.
 #
-# Dotfiles repo in home dir and project repo in work dir, then the profiles
-# from the flakes of what was cloned: user from the dotfiles, project from the
-# project.
+# Dotfiles repo in home dir and project repo in work dir, each followed by its
+# profile, from the flake of what was cloned: user from the dotfiles, project
+# from the project. If one fails, the other is still set up.
 export def setup [] {
-  mut cloned = []
+  for-profiles 'set up' [user project] {|name|
+    match $name {
+      user => { setup-dotfiles }
+      project => { setup-project }
+    }
+  }
+}
 
+def setup-dotfiles [] {
   # Cloned once it has a commit: a fetch that failed leaves .git without one,
   # and the next run finishes it.
-  let has_dotfiles = (
+  let is_cloned = (
     do { ^git -C $home_dir rev-parse --verify --quiet HEAD } | complete | get exit_code
   ) == 0
-  if $has_dotfiles {
-    print $'The dotfiles are already in ($home_dir).'
-  } else if ($env.YARD_DOTFILES_REPO? | is-empty) {
+  if $is_cloned {
+    print $'The dotfiles are already in ($home_dir). To install their tools again, run `yard install user`.'
+    return
+  }
+  if ($env.YARD_DOTFILES_REPO? | is-empty) {
     print 'No YARD_DOTFILES_REPO, so no dotfiles to clone.'
-  } else {
-    print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'
-    %cd $home_dir
-    ^git init --initial-branch main
-    let set_remote = if 'origin' in (^git remote | lines) { 'set-url' } else { 'add' }
-    ^git remote $set_remote origin $env.YARD_DOTFILES_REPO
-    ^git fetch
-    ^git checkout --track --force origin/main
-    ^git config status.showUntrackedFiles no
-    $cloned ++= [user]
+    return
   }
+  print $'Cloning dotfiles from ($env.YARD_DOTFILES_REPO) into ($home_dir)'
+  %cd $home_dir
+  ^git init --initial-branch main
+  let set_remote = if 'origin' in (^git remote | lines) { 'set-url' } else { 'add' }
+  ^git remote $set_remote origin $env.YARD_DOTFILES_REPO
+  ^git fetch
+  ^git checkout --track --force origin/main
+  ^git config status.showUntrackedFiles no
+  install user
+}
 
-  let project_dir = project-dir
-  if ($project_dir | path join '.git' | path exists) {
-    print $'The project is already in ($project_dir).'
-  } else {
-    print $'Cloning project from ($env.YARD_PROJECT_REPO) into ($project_dir)'
-    %cd $project_dir
-    ^git clone $env.YARD_PROJECT_REPO .
-    $cloned ++= [project]
+def setup-project [] {
+  let dir = project-dir
+  if ($dir | path join '.git' | path exists) {
+    print $'The project is already in ($dir). To install its tools again, run `yard install project`.'
+    return
   }
-
-  if ($cloned | is-empty) {
-    print 'Nothing to clone. To install the profiles again, run `yard install`.'
-  }
-  install-profiles $cloned
+  print $'Cloning project from ($env.YARD_PROJECT_REPO) into ($dir)'
+  %cd $dir
+  ^git clone $env.YARD_PROJECT_REPO .
+  install project
 }
 
 # Install the project's profiles: project and user.
@@ -63,11 +69,7 @@ export def setup [] {
 # the project's flake, user from the dotfiles'. If one fails, the other is
 # still installed.
 export def install [] {
-  install-profiles [project user]
-}
-
-def install-profiles [names: list<string>] {
-  for-profiles install $names {|name|
+  for-profiles install [project user] {|name|
     match $name {
       project => { install project }
       user => { install user }
@@ -80,7 +82,7 @@ def install-profiles [names: list<string>] {
 def for-profiles [verb: string, names: list<string>, action: closure] {
   mut failed = []
   for name in $names {
-    let done = try { do $action $name; true } catch { false } # nix has printed why.
+    let done = try { do $action $name; true } catch { false } # git or nix has printed why.
     if not $done { $failed ++= [$name] }
   }
   if ($failed | is-not-empty) {
@@ -261,7 +263,7 @@ export def "list workspaces" []: nothing -> table {
     # nix-direnv's cached environment: nativeBuildInputs is the dev shell's
     # package list, without what the standard environment adds. None if its
     # first load failed.
-    let rc = glob ($workspace.root | path join 'flake-profile-*.rc') | get 0?
+    let rc = %ls $workspace.root | get name | where $it ends-with '.rc' | get 0?
     let packages = if $rc == null { [] } else {
       %open --raw $rc
       | lines
