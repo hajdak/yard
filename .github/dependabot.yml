@@ -1,0 +1,11 @@
+# Pull requests that update the workflows' actions, in one a week. Not those in
+# the README's example: update them by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

@@ -48,7 +48,8 @@ nix run nixpkgs#resvg -- --height 64 docs/icon.svg src/icon.png
 
 ## Release
 
-Push a version tag:
+In [CHANGELOG.md](../CHANGELOG.md), rename `Unreleased` to the version and its
+date, such as `2.0.0 (2026-12-31)`, commit, and push a version tag:
 
 ```nu
 git tag v2.0.0
@@ -62,3 +63,6 @@ git push origin v2.0.0
 GitHub Actions tests the image, builds it for both architectures and pushes it to
 `ghcr.io/hajdak/yard` as `2.0.0`, `2.0`, `2` and `latest`. A pre-release, such
 as `v2.1.0-rc.1`, is tagged only as itself.
+
+Then it makes a GitHub release with the version's section of the changelog, or
+`Unreleased` for a pre-release. Without one, nothing is released.

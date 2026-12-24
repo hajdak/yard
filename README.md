@@ -582,8 +582,8 @@ podman compose up -d
 | `2.0.0` | Exactly this version. Recommended, as CI and everyone else use the same |
 | `2` | The latest `2.x` |
 
-A new major version, such as `3.0.0`, needs a change in projects: read what
-changed first. Others don't. Projects can use different versions side by side.
+A new major version, such as `3.0.0`, needs a change in projects: read [what
+changed](CHANGELOG.md) first. Others don't. Projects can use different versions side by side.
 
 ### Clean up more, or sooner
 

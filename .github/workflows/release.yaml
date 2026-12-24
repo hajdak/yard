@@ -1,7 +1,8 @@
 # Releases the yard image: a version tag pushed to GitHub, such as v1.2.3,
 # tests it, builds it for both architectures and pushes it to ghcr.io/<owner>/yard as
 # 1.2.3, 1.2, 1 and latest (see docs/develop.md). A pre-release, such as
-# v1.3.0-rc.1, only as itself.
+# v1.3.0-rc.1, only as itself. Then makes a GitHub release, with the version's
+# section of CHANGELOG.md.
 name: Release
 
 on:
@@ -17,6 +18,27 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  # First, so nothing is released without its notes. A pre-release has those of
+  # the section Unreleased.
+  notes:
+    runs-on: ubuntu-26.04
+    outputs:
+      notes: ${{ steps.notes.outputs.notes }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Find the version's section of CHANGELOG.md
+        id: notes
+        run: |
+          section=${GITHUB_REF_NAME#v}
+          case $section in *-*) section=Unreleased ;; esac
+          notes=$(awk -v section="$section" '/^## / { found = $2 == section; next } found' CHANGELOG.md)
+          if [ -z "$notes" ]; then
+            echo "::error::CHANGELOG.md has nothing in a section $section"
+            exit 1
+          fi
+          { echo 'notes<<END_OF_NOTES'; echo "$notes"; echo END_OF_NOTES; } >> "$GITHUB_OUTPUT"
+
   test:
     uses: ./.github/workflows/ci.yaml
     permissions:
@@ -26,7 +48,7 @@ jobs:
   # derivations, which under QEMU would take many times as long. Pushed by
   # digest only; `merge` tags them together.
   build:
-    needs: test
+    needs: [notes, test]
     strategy:
       matrix:
         include:
@@ -133,3 +155,20 @@ jobs:
         run: docker buildx imagetools inspect "$IMAGE:$VERSION"
         env:
           VERSION: ${{ steps.meta.outputs.version }}
+
+  release:
+    needs: [notes, merge]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    steps:
+      - name: Create the GitHub release
+        run: |
+          options=()
+          case $GITHUB_REF_NAME in *-*) options+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "$NOTES" "${options[@]}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: ${{ needs.notes.outputs.notes }}

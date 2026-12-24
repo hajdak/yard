@@ -7,6 +7,7 @@
   them.
 - Use the latest Nushell conventions and features of the version `flake.lock`
   pins. Check with `help <command>`, not from memory.
+- Add what changes for users to `Unreleased` in [CHANGELOG.md](CHANGELOG.md).
 
 ## Testing
 
