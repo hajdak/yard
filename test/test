@@ -116,15 +116,6 @@ def "main ssh" [] {
   assert str contains $output 'Lua 5'
   assert str contains $output 'Hello, world!'
   assert equal ($output | lines | last 2) ['a "quoted" \ value' 'test']
-
-  # The terminal's name, for the welcome's icon, if the client sends it.
-  let terminal = with-env {TERM_PROGRAM: 'WezTerm'} {
-    (
-      ssh -p 2222 -i $key -o BatchMode=yes -o StrictHostKeyChecking=no
-        -o SendEnv=TERM_PROGRAM dev@localhost 'print $env.TERM_PROGRAM'
-    )
-  }
-  assert equal $terminal 'WezTerm'
 }
 
 # Interactive sessions complete yard's commands and flags. --execute, as
@@ -175,15 +166,12 @@ def "main overrides" [] {
   assert not ('~/.local/share/Trash/files/trashed' | path expand | path exists)
 }
 
-# The welcome has the icon only in terminals known to show images.
+# Interactive sessions start with the welcome.
 def "main welcome" [] {
-  let plain = with-env {TERM: 'xterm-256color', TERM_PROGRAM: ''} { nu --execute exit }
-  assert str contains ($plain | ansi strip) 'Welcome to the test yard.'
-  assert not ($plain | str contains "\e_G")
-  for terminal in [{TERM_PROGRAM: 'rex'} {TERM: 'xterm-ghostty'}] {
-    let output = with-env $terminal { nu --execute exit }
-    assert str contains $output "\e_Ga=T,f=100,q=2,c=2,r=1;iVBORw0KGgo"
-  }
+  let output = nu --execute exit
+  print $output
+  let welcome = $'(char --unicode f06a9)Yard: Welcome to project test. For help: yard --help'
+  assert ($welcome in ($output | ansi strip | lines))
 }
 
 # yard list names the packages of the image and of both profiles.

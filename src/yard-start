@@ -16,7 +16,7 @@ const sshd_port = 2222
 
 # Variables of a process or a session, not of the container.
 const session_variables = [
-  HOME PWD OLDPWD SHLVL SHELL USER LOGNAME HOSTNAME TERM TERM_PROGRAM _ container
+  HOME PWD OLDPWD SHLVL SHELL USER LOGNAME HOSTNAME TERM _ container
 ]
 
 def main [] {
@@ -169,7 +169,6 @@ def write-sshd-config [session_env: record] {
   PasswordAuthentication no
   KbdInteractiveAuthentication no
   AllowAgentForwarding yes
-  AcceptEnv TERM_PROGRAM
   Subsystem sftp internal-sftp
   SetEnv ($session_env | items {|name, value| $'($name)=($value)' | to json } | str join ' ')
   ' | str dedent | save --force $sshd_config

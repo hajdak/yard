@@ -278,8 +278,7 @@ extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc
 ### Start and connect
 
 1. Add the yard to `~/.ssh/config` on your machine. `ForwardAgent` lets Git in
-   the yard use your keys, and `SendEnv` tells it your terminal, for the icon in its
-   welcome:
+   the yard use your keys:
 
    ```
    Host <project>-yard
@@ -287,7 +286,6 @@ extra-trusted-public-keys = niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc
        Port <port>
        User dev
        ForwardAgent yes
-       SendEnv TERM_PROGRAM
    ```
 
 2. In the project, start the container, and connect:

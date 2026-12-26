@@ -91,9 +91,7 @@ COPY --chmod=755 src/yard-image /yard/bin/
 ARG YARD_VERSION=dev
 RUN ["yard-image", "provision"]
 # Setup of interactive Nu sessions: the container's environment, from
-# /etc/environment, each workspace's, with direnv, and the welcome, with yard's
-# icon.
-COPY src/icon.png /yard/
+# /etc/environment, each workspace's, with direnv, and the welcome.
 COPY src/yard-shell.nu /usr/share/nushell/vendor/autoload/
 # direnv's configuration (DIRENV_CONFIG).
 COPY src/direnv/ /yard/direnv/

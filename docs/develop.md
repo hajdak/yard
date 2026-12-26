@@ -37,15 +37,6 @@ The build fails with a message if this nixpkgs has no [static
 Nix](architecture.md#static-nix) in the binary cache yet: wait for the
 next one, or restore `flake.lock`.
 
-## Change the icon
-
-The welcome shows `src/icon.png`, made from `docs/icon.svg`, a logo simple enough
-for the height of one line. After a change, make it again:
-
-```nu
-nix run nixpkgs#resvg -- --height 64 docs/icon.svg src/icon.png
-```
-
 ## Release
 
 In [CHANGELOG.md](../CHANGELOG.md), rename `Unreleased` to the version and its

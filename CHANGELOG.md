@@ -19,7 +19,7 @@ What changes for those who use yard. How it's released is in
   its environment.
 - Every variable set in `compose.yaml` reaches SSH sessions.
 - Workspaces can be outside `~/work`, after `direnv allow`.
-- The welcome names the project, with yard's icon in terminals that show images.
+- The welcome names the project.
 
 ### Fixed
 

@@ -42,10 +42,7 @@ def "main test" [] {
 def --wrapped "main run" [...command: string] {
   main image --tag $test_image
   let command = if ($command | is-empty) { [nu --login] } else { $command }
-  # With the terminal's name, for the icon in the welcome.
-  let terminal = if (is-terminal --stdin) {
-    [--interactive --tty --env TERM --env TERM_PROGRAM]
-  } else { [] }
+  let terminal = if (is-terminal --stdin) { [--interactive --tty] } else { [] }
   let container = create-container [--rm ...$terminal] ...$command
   let interactive = if ($terminal | is-empty) { [] } else { [--interactive] }
   podman start --attach ...$interactive $container

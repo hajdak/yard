@@ -36,21 +36,13 @@ $env.config.hooks.pre_prompt = $env.config.hooks.pre_prompt? | default [] | appe
 
 # Yard's welcome in place of Nu's full one, the default, unless the user's
 # config chose another or none. In the logo's colors, the robot's orange and
-# the grass's green, and with yard's icon, two letters wide, in terminals known
-# to show images with the Kitty graphics protocol. Over SSH, TERM_PROGRAM
-# comes only from a client that sends it (SendEnv).
+# the grass's green. The robot is Nerd Fonts' md-robot: a box in other fonts.
 if $env.config.show_banner in [true full] {
   $env.config.show_banner = false
-  let shows_images = (
-    $env.TERM_PROGRAM? in [rex ghostty WezTerm iTerm.app WarpTerminal]
-    or $env.TERM? in [xterm-ghostty xterm-kitty]
-  )
-  let icon = if $shows_images {
-    $"\e_Ga=T,f=100,q=2,c=2,r=1;(%open --raw /yard/icon.png | encode base64)\e\\ "
-  }
-  let project = $"(ansi '#ff951a')($env.YARD_PROJECT_NAME)(ansi reset)"
-  let yard = $"(ansi '#74c862')yard(ansi reset)"
-  print $'($icon)Welcome to the ($project) ($yard). For help: yard --help'
+  let robot = $"(ansi '#ff951a')(char --unicode f06a9)"
+  let green = ansi '#74c862'
+  let reset = ansi reset
+  print $'($robot)($green)Yard($reset): Welcome to project ($green)($env.YARD_PROJECT_NAME)($reset). For help: yard --help'
 }
 
 # yard's commands, in the session itself, so Tab completes them and their flags,

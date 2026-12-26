@@ -15,7 +15,6 @@ state of a yard at a glance:
 ├── direnv/             # direnv's configuration, for workspace environments
 ├── flake.nix           # this repository's, what the image package is built from
 ├── flake.lock
-├── icon.png            # yard's icon, for the welcome of Nu sessions
 ├── nix/                # the image's /nix again, as hardlinks
 └── packages/           # what the tools on PATH come from
     ├── image   → /nix/store/<hash>-yard-image
@@ -120,7 +119,7 @@ and none of its store ends up in the image.
    `yard-start` to fill at every start, and lets `dev` add the profile
    links to `/yard/packages`, but not delete root's `image` link (mode
    `1775`). Nothing in the image depends on a project.
-4. The image copies in `icon.png`, `yard-shell.nu`, `direnv/` and, last, `yard.nu`,
+4. The image copies in `yard-shell.nu`, `direnv/` and, last, `yard.nu`,
    `yard` and `yard-start`, so changing them rebuilds only those layers, not the
    image package.
 
@@ -343,13 +342,6 @@ Ghostty's (`xterm-ghostty`), which ncurses may lack, from Ghostty's
 `terminfo` output only, not the application. Programs that draw on the
 screen, such as `less` and `top`, need the description of the terminal you
 connect from.
-
-The welcome of Nu sessions shows yard's icon with the [Kitty graphics
-protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/), so it needs no
-font. Only in terminals known to support it, by `TERM_PROGRAM` or `TERM`: Nu's `term
-query` could ask the terminal, but waits forever for one that doesn't answer.
-SSH passes only `TERM` by itself, so sshd accepts `TERM_PROGRAM` too
-(`AcceptEnv`), from clients that send it.
 
 `tzdata` is linked as `/usr/share/zoneinfo`, where glibc, Go, Rust and Python
 look for time zones, so `TZ` needs nothing else. `LANG` is `C.UTF-8`, which
