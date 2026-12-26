@@ -20,7 +20,7 @@
         in
         {
           # Small, as every test container downloads it.
-          user = pkgs.buildEnv {
+          yard-user = pkgs.buildEnv {
             name = "yard-user";
             paths = with pkgs; [ hello ];
           };

@@ -265,8 +265,8 @@ def "main readme" [] {
   let system = $'(uname | get machine)-linux'
   for it in [
     [example outputs];
-    [project [$'packages.($system).project' $'devShells.($system).default']]
-    [user [$'packages.($system).user']]
+    [project [$'packages.($system).yard-project' $'devShells.($system).default']]
+    [user [$'packages.($system).yard-user']]
   ] {
     let dir = mktemp --directory
     readme-example $it.example | save ($dir | path join 'flake.nix')

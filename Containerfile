@@ -1,5 +1,5 @@
 # Only a Nix to download with: none of this image's store ends up in the yard
-# image. It gets the nix and image packages of flake.nix (nixpkgs as pinned by
+# image. It gets the nix and yard-image packages of flake.nix (nixpkgs as pinned by
 # flake.lock). By its version, so a new Nix doesn't change the build by itself.
 FROM docker.io/nixos/nix:2.36.1 AS bootstrap
 
@@ -29,7 +29,7 @@ RUN nix=$(nix build --max-jobs 0 --no-update-lock-file --no-link \
 # source the entrypoint copies the image package from into a /nix volume,
 # which hides the image's own /nix.
 RUN image=$(nix build --no-update-lock-file --no-link \
-        --print-out-paths path:/out/yard#image) \
+        --print-out-paths path:/out/yard#yard-image) \
     && /out/yard/bin/nix copy --no-check-sigs --to /out/root "$image" \
     && mkdir -p /out/root/yard \
     && cp -al /out/root/nix /out/root/yard/nix \

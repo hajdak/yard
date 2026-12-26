@@ -187,7 +187,7 @@ works on it and for CI. Edit the `sdks` list, and keep the rest:
     {
       # On PATH everywhere in the yard, and in CI.
       packages = forAllSystems (pkgs: {
-        project = pkgs.buildEnv {
+        yard-project = pkgs.buildEnv {
           name = "yard-project";
           paths = sdks pkgs;
         };
@@ -202,7 +202,7 @@ works on it and for CI. Edit the `sdks` list, and keep the rest:
 }
 ```
 
-Yard uses the names `project` and `default`, so keep them. Find packages at
+Yard uses the names `yard-project` and `default`, so keep them. Find packages at
 [search.nixos.org](https://search.nixos.org/packages).
 
 ### The user flake
@@ -240,7 +240,7 @@ branch called `main`. Add `.config/yard/flake.nix`, and edit the lists:
           pkgs = nixpkgs.legacyPackages.${system};
         in
         {
-          user = pkgs.buildEnv {
+          yard-user = pkgs.buildEnv {
             name = "yard-user";
             paths =
               (with pkgs; [
@@ -263,7 +263,7 @@ branch called `main`. Add `.config/yard/flake.nix`, and edit the lists:
 }
 ```
 
-Yard uses the name `user`, so keep it.
+Yard uses the name `yard-user`, so keep it.
 
 The agents have a binary cache of their own. Add it as
 `.config/nix/nix.conf`, also in the dotfiles, or they're built from source,
@@ -599,7 +599,7 @@ project's tools, delete its directory, and run `yard clean`. Your files aren't
 there.
 
 A `result` link from `nix build` doesn't keep anything from being deleted by
-another yard: use a flake's `project` or `user`.
+another yard: use a flake's `yard-project` or `yard-user`.
 
 ### Start over
 

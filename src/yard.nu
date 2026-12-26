@@ -65,8 +65,8 @@ def setup-project [] {
 
 # Install the project's profiles: project and user.
 #
-# Sets the Nix profiles to the flakes' packages of the same name: project from
-# the project's flake, user from the dotfiles'. If one fails, the other is
+# Sets the Nix profiles to the flakes' packages: project to yard-project of the
+# project's flake, user to yard-user of the dotfiles'. If one fails, the other is
 # still installed.
 export def install [] {
   for-profiles install [project user] {|name|
@@ -93,7 +93,7 @@ def for-profiles [verb: string, names: list<string>, action: closure] {
 # Install project from the project's flake, if it's there.
 export def "install project" [] {
   if ((project-dir) | path join 'flake.nix' | path exists) {
-    install-profile (profile-link project) $'(project-dir)#project'
+    install-profile (profile-link project) $'(project-dir)#yard-project'
   } else {
     report-no-flake project (project-dir) (project-dir)
   }
@@ -102,7 +102,7 @@ export def "install project" [] {
 # Install user from the dotfiles' flake, if they have one.
 export def "install user" [] {
   if ($user_flake | path join 'flake.nix' | path exists) {
-    install-profile (profile-link user) $'($user_flake)#user'
+    install-profile (profile-link user) $'($user_flake)#yard-user'
   } else if $env.CI? != 'true' {
     # CI has no dotfiles, so no user profile, and nothing to report.
     report-no-flake user $user_flake $home_dir

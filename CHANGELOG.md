@@ -7,6 +7,8 @@ What changes for those who use yard. How it's released is in
 
 ### Change in your projects
 
+- In `flake.nix`, rename the package `project` to `yard-project`, and in your
+  dotfiles' `.config/yard/flake.nix`, `user` to `yard-user`.
 - `yard clean --all` is now `yard clean --old-generations`, in CI too.
 - `yard list worktrees` is now `yard list workspaces`.
 

@@ -31,19 +31,20 @@ links into `/yard/packages/image`, and Nu's
 
 `/yard/flake.nix` and `flake.lock` are what the image package was built from,
 as `/etc/nixos` is for NixOS. Like the rest of the image they're fixed by the
-build: change this repository and rebuild. `nix build path:/yard#image` builds
+build: change this repository and rebuild. `nix build path:/yard#yard-image` builds
 the same package again.
 
 ## Nix, the image package and two profiles
 
-Each comes from a package of the same name in a flake:
+Each comes from a package in a flake. Those yard puts together have `yard-` in
+front of their name, which tells them apart from a project's own:
 
-| | Flake | Content |
-|---|---|---|
-| `nix` | `flake.nix` (yard) | Nix, statically linked (`nixStatic`): `/yard/bin/nix`, outside `/nix`, so it runs before anything is in a `/nix` volume |
-| `image` | `flake.nix` (yard) | Everything else the image is made of: Nu, CA certificates, time zones, [nix-ld](https://github.com/nix-community/nix-ld), direnv, and the container's tools. Fixed by the image: `/yard/packages/image` |
-| `project` | `flake.nix` (project) | The project's SDKs |
-| `user` | `~/.config/yard/flake.nix`, in the dotfiles | Coding agents and tools used interactively |
+| | Package | Flake | Content |
+|---|---|---|---|
+| `nix` | `nix` | `flake.nix` (yard) | Nix, statically linked (`nixStatic`): `/yard/bin/nix`, outside `/nix`, so it runs before anything is in a `/nix` volume |
+| `image` | `yard-image` | `flake.nix` (yard) | Everything else the image is made of: Nu, CA certificates, time zones, [nix-ld](https://github.com/nix-community/nix-ld), direnv, and the container's tools. Fixed by the image: `/yard/packages/image` |
+| `project` | `yard-project` | `flake.nix` (project) | The project's SDKs |
+| `user` | `yard-user` | `~/.config/yard/flake.nix`, in the dotfiles | Coding agents and tools used interactively |
 
 The image holds only what every yard needs. Anything a project needs, even a
 large tool such as Podman, is in its own flake: the image stays small, each
@@ -99,7 +100,7 @@ and none of its store ends up in the image.
 1. The `bootstrap` stage, on `docker.io/nixos/nix`, gets the `nix`
    package from the binary cache only, never building it (see [Static
    Nix](#static-nix)), and copies the binary to `/yard/bin`. With it, it
-   copies the closure of the `image` package into a separate store:
+   copies the closure of the `yard-image` package into a separate store:
    what building it needed stays in that stage. It links
    `/yard/packages/image` to the package, whose store path has the image's
    hash (see [Image hash](#image-hash)), and makes `/yard/nix`,

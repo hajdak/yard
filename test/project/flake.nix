@@ -19,7 +19,7 @@
     in
     {
       packages = forAllSystems (pkgs: {
-        project = pkgs.buildEnv {
+        yard-project = pkgs.buildEnv {
           name = "yard-project";
           paths = sdks pkgs;
         };

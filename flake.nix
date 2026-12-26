@@ -56,7 +56,7 @@
           # the standard loader, so binaries built for other distributions
           # run). SDKs, and Podman for a project that runs containers, are in
           # the project profile.
-          image = pkgs.buildEnv {
+          yard-image = pkgs.buildEnv {
             name = "yard-image";
             paths = with pkgs; [
               nushell
